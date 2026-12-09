@@ -2,7 +2,10 @@
 // - the named pipe \\.\pipe\discord-ipc-N (Discord on Windows, or a pipe bridge under Wine);
 // - else its WebSocket on 127.0.0.1:6463-6472, which Vesktop / arRPC serve and which works from Wine and Proton
 //   (Wine cannot reach Discord's Linux socket; the official Linux client only allows approved origins there).
+// - native Linux: Discord's own socket $XDG_RUNTIME_DIR/discord-ipc-N (Flatpak and Snap clients in their subfolders),
+//   which speaks the named pipe's frames, else the WebSocket.
 // Needs a Discord application id (discord_client_id in settings.toml); without one it stays off.
+#ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -12,6 +15,35 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+#include <cstdlib>
+
+// the Windows calls below on POSIX: the "pipe" is Discord's Unix socket
+using HANDLE = int;
+using SOCKET = int;
+using DWORD = uint32_t;
+constexpr int INVALID_HANDLE_VALUE = -1, INVALID_SOCKET = -1;
+static bool WriteFile(int fd, const void* p, uint32_t n, DWORD* done, void*) {
+    ssize_t r = send(fd, p, n, MSG_NOSIGNAL);
+    *done = r > 0 ? DWORD(r) : 0;
+    return r >= 0;
+}
+static bool ReadFile(int fd, void* p, uint32_t n, DWORD* got, void*) {
+    ssize_t r = recv(fd, p, n, 0);
+    *got = r > 0 ? DWORD(r) : 0;
+    return r >= 0;
+}
+static void CloseHandle(int fd) { close(fd); }
+static void closesocket(int fd) { close(fd); }
+static void Sleep(unsigned ms) { usleep(ms * 1000); }
+static int GetCurrentProcessId() { return getpid(); }
+#endif
 
 #include <cstdint>
 #include <cstring>
@@ -23,7 +55,9 @@
 #include "core/log.h"
 #include "pc.h"
 
+#ifdef _WIN32
 #pragma comment(lib, "ws2_32.lib")
+#endif
 
 namespace pc {
 
@@ -38,7 +72,11 @@ struct Link {
             DWORD done = 0;
             return WriteFile(pipe, p, n, &done, nullptr) && done == n;
         }
+#ifdef _WIN32
         return send(sock, static_cast<const char*>(p), int(n), 0) == int(n);
+#else
+        return send(sock, p, n, MSG_NOSIGNAL) == ssize_t(n);
+#endif
     }
     bool Read(void* p, uint32_t n) {
         auto* b = static_cast<char*>(p);
@@ -139,22 +177,47 @@ bool ConnectSocket(Link& l, const std::string& id) {
 }
 
 bool Connect(Link& l, const std::string& id) {
+#ifndef _WIN32
+    std::string base = "/tmp";
+    for (const char* v : {"XDG_RUNTIME_DIR", "TMPDIR"})
+        if (const char* d = std::getenv(v); d && *d) {
+            base = d;
+            break;
+        }
+    for (const char* sub : {"", "/app/com.discordapp.Discord", "/snap.discord", "/.flatpak/dev.vencord.Vesktop/xdg-run"})
+        for (int i = 0; i < 10; i++) {
+            sockaddr_un a{};
+            a.sun_family = AF_UNIX;
+            std::snprintf(a.sun_path, sizeof(a.sun_path), "%s%s/discord-ipc-%d", base.c_str(), sub, i);
+            int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+            if (fd < 0) return false;
+            if (connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0) {
+                l.pipe = fd;
+                return l.Send(0, "{\"v\":1,\"client_id\":\"" + id + "\"}");
+            }
+            close(fd);
+        }
+    return ConnectSocket(l, id);
+#else
     for (int i = 0; i < 10; i++) {
         std::string name = "\\\\.\\pipe\\discord-ipc-" + std::to_string(i);
         l.pipe = CreateFileA(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
         if (l.pipe != INVALID_HANDLE_VALUE) return l.Send(0, "{\"v\":1,\"client_id\":\"" + id + "\"}");
     }
     return ConnectSocket(l, id);
+#endif
 }
 
 void Run(std::string id, int64_t start) {
+#ifdef _WIN32
     WSADATA wsa;
     WSAStartup(MAKEWORD(2, 2), &wsa);
+#endif
     bool logged = false;
     for (;;) {
         Link l;
         if (Connect(l, id) && l.Receive()) {  // READY
-            LOGI("discord: connected through %s", l.pipe != INVALID_HANDLE_VALUE ? "named pipe" : "WebSocket");
+            LOGI("discord: connected through %s", l.pipe != INVALID_HANDLE_VALUE ? "IPC" : "WebSocket");
             std::string activity =
                 "{\"cmd\":\"SET_ACTIVITY\",\"nonce\":\"1\",\"args\":{\"pid\":" + std::to_string(GetCurrentProcessId()) +
                 ",\"activity\":{\"details\":\"Curse of the Were-Rabbit Recompiled\","

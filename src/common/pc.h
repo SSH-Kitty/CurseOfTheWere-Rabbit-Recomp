@@ -50,7 +50,11 @@ void RequestDisplayApply();          // display settings applied once they stop 
 void Load(const void* table);
 void Save(void* table);
 void Window(void* hwnd);
+#ifdef _WIN32
 bool Message(void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* result);
+#else
+bool Event(const void* sdl_event);  // Linux: SDL events on the window thread
+#endif
 void Ui(double fps);
 void Pad(int port, input::Pad& pad);
 void Rumble(int port, uint16_t& left, uint16_t& right);

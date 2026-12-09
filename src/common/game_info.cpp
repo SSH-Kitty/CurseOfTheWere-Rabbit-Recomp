@@ -42,7 +42,11 @@ const app::GameInfo app::kGame = {
     .init = nullptr,                      // after the settings load, before the window and boot
     .loaded = nullptr,                    // image in memory, before its entry point runs
     .window = pc::Window,                 // the game window is up
+#ifdef _WIN32
     .message = pc::Message,               // window messages first; true takes one
+#else
+    .event = pc::Event,                   // Linux: SDL events first; true takes one
+#endif
     .ui = pc::Ui,                         // ImGui drawing each frame
     .pad = pc::Pad,                       // changes a polled pad
     .rumble = pc::Rumble,                 // changes a rumble before it is set

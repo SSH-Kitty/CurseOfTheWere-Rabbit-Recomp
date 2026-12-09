@@ -25,6 +25,7 @@
 //
 // A choice (display mode, resolution...) is a slider over 0..n-1. Each step moves the value off its index; the draw
 // hook moves the index one choice that way, snaps the value back, applies the setting and rewrites the label.
+#ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -32,6 +33,9 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <SDL3/SDL.h>
+#endif
 
 #include <algorithm>
 #include <cstring>
@@ -95,6 +99,7 @@ void ApplyDisplay(Choice& c) {
 
 void LoadResolution(Choice& c) {
     g_modes = {{0, 0}};
+#ifdef _WIN32
     HMONITOR mon = MonitorFromWindow(static_cast<HWND>(app::Window()), MONITOR_DEFAULTTOPRIMARY);
     MONITORINFOEXW mi{};
     mi.cbSize = sizeof(mi);
@@ -106,6 +111,19 @@ void LoadResolution(Choice& c) {
         std::pair<uint32_t, uint32_t> m{dm.dmPelsWidth, dm.dmPelsHeight};
         if (std::find(g_modes.begin(), g_modes.end(), m) == g_modes.end()) g_modes.push_back(m);
     }
+#else
+    int count = 0;
+    SDL_DisplayID d = SDL_GetDisplayForWindow(static_cast<SDL_Window*>(app::Window()));
+    if (SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(d ? d : SDL_GetPrimaryDisplay(), &count)) {
+        for (int i = 0; i < count; i++) {
+            std::pair<uint32_t, uint32_t> m{uint32_t(modes[i]->w * modes[i]->pixel_density + 0.5f),
+                                            uint32_t(modes[i]->h * modes[i]->pixel_density + 0.5f)};
+            if (m.first < 640 || m.second < 480) continue;
+            if (std::find(g_modes.begin(), g_modes.end(), m) == g_modes.end()) g_modes.push_back(m);
+        }
+        SDL_free(modes);
+    }
+#endif
     std::sort(g_modes.begin() + 1, g_modes.end());
     const app::Settings& s = app::Get();
     std::pair<uint32_t, uint32_t> now{s.width, s.height};
@@ -671,7 +689,13 @@ void MainMenuSelect(X86Context& ctx, uint8_t*) {
     kernel::W32(screen + 0x16C, item);
     if (item == kQuit) {
         LOGI("main menu: Quit Game");
+#ifdef _WIN32
         PostMessageW(static_cast<HWND>(app::Window()), WM_CLOSE, 0, 0);
+#else
+        SDL_Event quit{};
+        quit.type = SDL_EVENT_QUIT;
+        SDL_PushEvent(&quit);
+#endif
     }
 }
 

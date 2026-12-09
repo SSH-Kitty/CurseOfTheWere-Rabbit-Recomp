@@ -1,5 +1,6 @@
 #include "pc.h"
 
+#ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -8,6 +9,13 @@
 #endif
 #include <windows.h>
 #include <shlobj.h>
+#else
+#include <strings.h>
+
+#include <thread>
+
+#include <SDL3/SDL.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -30,8 +38,10 @@
 #include "gpu/backend.h"
 #include "kernel/kernel.h"
 
+#ifdef _WIN32
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "ole32.lib")
+#endif
 
 namespace pc {
 
@@ -44,8 +54,57 @@ namespace {
 
 using clock = std::chrono::steady_clock;
 
+#ifdef _WIN32
 HWND Hwnd() { return static_cast<HWND>(app::Window()); }
 bool InFront() { return GetForegroundWindow() == Hwnd(); }
+bool KeyDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+#else
+// Linux: binds keep Windows' virtual key codes, so settings.toml reads the same everywhere; SDL tells their state
+enum : int {
+    VK_LBUTTON = 0x01, VK_RBUTTON = 0x02, VK_MBUTTON = 0x04, VK_XBUTTON1 = 0x05, VK_XBUTTON2 = 0x06,
+    VK_BACK = 0x08, VK_TAB = 0x09, VK_RETURN = 0x0D, VK_SHIFT = 0x10, VK_CONTROL = 0x11, VK_MENU = 0x12,
+    VK_ESCAPE = 0x1B, VK_SPACE = 0x20, VK_LEFT = 0x25, VK_UP = 0x26, VK_RIGHT = 0x27, VK_DOWN = 0x28,
+    VK_F1 = 0x70, VK_F2, VK_F3, VK_F4, VK_F5, VK_F6, VK_F7, VK_F8, VK_F9, VK_F10, VK_F11, VK_F12,
+};
+#define _stricmp strcasecmp
+
+SDL_Window* Win() { return static_cast<SDL_Window*>(app::Window()); }
+bool InFront() { return Win() && (SDL_GetWindowFlags(Win()) & SDL_WINDOW_INPUT_FOCUS); }
+
+bool KeyDown(int vk) {
+    SDL_MouseButtonFlags mouse = SDL_GetMouseState(nullptr, nullptr);
+    switch (vk) {
+        case VK_LBUTTON: return mouse & SDL_BUTTON_LMASK;
+        case VK_RBUTTON: return mouse & SDL_BUTTON_RMASK;
+        case VK_MBUTTON: return mouse & SDL_BUTTON_MMASK;
+        case VK_XBUTTON1: return mouse & SDL_BUTTON_X1MASK;
+        case VK_XBUTTON2: return mouse & SDL_BUTTON_X2MASK;
+    }
+    const bool* k = SDL_GetKeyboardState(nullptr);
+    if (vk >= 'A' && vk <= 'Z') return k[SDL_SCANCODE_A + (vk - 'A')];
+    if (vk >= '1' && vk <= '9') return k[SDL_SCANCODE_1 + (vk - '1')];
+    if (vk >= VK_F1 && vk <= VK_F12) return k[SDL_SCANCODE_F1 + (vk - VK_F1)];
+    switch (vk) {
+        case '0': return k[SDL_SCANCODE_0];
+        case VK_BACK: return k[SDL_SCANCODE_BACKSPACE];
+        case VK_TAB: return k[SDL_SCANCODE_TAB];
+        case VK_RETURN: return k[SDL_SCANCODE_RETURN] || k[SDL_SCANCODE_KP_ENTER];
+        case VK_SHIFT: return k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT];
+        case VK_CONTROL: return k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_RCTRL];
+        case VK_MENU: return k[SDL_SCANCODE_LALT] || k[SDL_SCANCODE_RALT];
+        case VK_ESCAPE: return k[SDL_SCANCODE_ESCAPE];
+        case VK_SPACE: return k[SDL_SCANCODE_SPACE];
+        case VK_LEFT: return k[SDL_SCANCODE_LEFT];
+        case VK_UP: return k[SDL_SCANCODE_UP];
+        case VK_RIGHT: return k[SDL_SCANCODE_RIGHT];
+        case VK_DOWN: return k[SDL_SCANCODE_DOWN];
+    }
+    return false;
+}
+
+// mouse look moves in relative mode: the window thread adds up the motion (Event), polls take it
+std::atomic<int> g_mouse_dx{0}, g_mouse_dy{0};
+#endif
 
 // ---- keyboard and mouse bindings ----
 
@@ -124,7 +183,7 @@ void DefaultBinds() {
 
 bool Held(Target t) {
     for (int vk : g_binds[t])
-        if (GetAsyncKeyState(vk) & 0x8000) return true;
+        if (KeyDown(vk)) return true;
     return false;
 }
 
@@ -152,6 +211,27 @@ bool InPlay() {
 bool InLevel() { return *static_cast<uint32_t*>(kernel::HostPtr(0x391A80)) != 0; }
 
 // the cursor shows in menus and hides in play (WM_SETCURSOR reads g_in_menu)
+#ifndef _WIN32
+// window thread: relative mouse (hidden, held) in play with mouse look, the cursor hidden in play when fullscreen
+void ApplyCursor() {
+    const Settings& s = Get();
+    bool play = s.keyboard && !g_in_menu;
+    SDL_SetWindowRelativeMouseMode(Win(), play && s.mouse_look);
+    if (play && (s.mouse_look || app::Get().display_mode != app::DisplayMode::Windowed)) SDL_HideCursor();
+    else SDL_ShowCursor();
+}
+
+void SetMenuCursor(bool menu) {
+    if (menu == g_in_menu.exchange(menu)) return;
+    SDL_RunOnMainThread([](void*) { ApplyCursor(); }, nullptr, false);
+}
+
+bool MouseDelta(int& dx, int& dy) {
+    dx = g_mouse_dx.exchange(0);
+    dy = g_mouse_dy.exchange(0);
+    return true;
+}
+#else
 void SetMenuCursor(bool menu) {
     if (menu == g_in_menu.exchange(menu)) return;
     PostMessageW(Hwnd(), WM_SETCURSOR, WPARAM(Hwnd()), MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
@@ -169,6 +249,7 @@ bool MouseDelta(int& dx, int& dy) {
     if (dx || dy) SetCursorPos(c.x, c.y);
     return true;
 }
+#endif
 
 // ---- display apply after a pause in changes ----
 std::atomic<int64_t> g_display_due{0};  // steady clock ticks, 0 none
@@ -255,6 +336,17 @@ void DevPad(input::Pad& pad) {
     }
 }
 
+#ifndef _WIN32
+std::vector<SDL_DisplayID> Monitors() {
+    std::vector<SDL_DisplayID> v;
+    int n = 0;
+    if (SDL_DisplayID* ids = SDL_GetDisplays(&n)) {
+        v.assign(ids, ids + n);
+        SDL_free(ids);
+    }
+    return v;
+}
+#else
 std::vector<HMONITOR> Monitors() {
     std::vector<HMONITOR> v;
     EnumDisplayMonitors(
@@ -266,6 +358,7 @@ std::vector<HMONITOR> Monitors() {
         reinterpret_cast<LPARAM>(&v));
     return v;
 }
+#endif
 
 app::DisplayMode g_last_full = app::DisplayMode::Borderless;  // Alt+Enter returns to it from windowed
 
@@ -329,8 +422,6 @@ struct FreeCam {
     clock::time_point last{};
     float game_view[16] = {};  // the game's own view matrix, last seen
 } g_cam;
-
-bool KeyDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
 
 // a key's press, once per press
 bool Pressed(int vk) {
@@ -464,6 +555,19 @@ bool FreeCamView(const float* game, float* view) {
 uint32_t MonitorCount() { return uint32_t(std::max<size_t>(Monitors().size(), 1)); }
 
 void MoveToMonitor(uint32_t index) {
+#ifndef _WIN32
+    static uint32_t target;
+    target = index;
+    SDL_RunOnMainThread([](void*) {
+        std::vector<SDL_DisplayID> mons = Monitors();
+        if (target < mons.size()) {
+            SDL_Rect r{};
+            if (SDL_GetDisplayUsableBounds(mons[target], &r)) SDL_SetWindowPosition(Win(), r.x, r.y);
+        }
+        app::ApplyDisplay();
+    }, nullptr, false);
+    return;
+#else
     std::vector<HMONITOR> mons = Monitors();
     if (index < mons.size()) {
         MONITORINFO mi{};
@@ -473,6 +577,7 @@ void MoveToMonitor(uint32_t index) {
                      SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
     app::ApplyDisplay();
+#endif
 }
 
 void RequestDisplayApply() {
@@ -524,6 +629,52 @@ void Window(void* hwnd) {
     StartDiscord(g_discord_id);
 }
 
+#ifndef _WIN32
+// Alt+Enter: windowed and back
+void ToggleWindowed() {
+    app::Settings& a = app::Get();
+    if (a.display_mode == app::DisplayMode::Windowed) {
+        a.display_mode = g_last_full;
+    } else {
+        g_last_full = a.display_mode;
+        a.display_mode = app::DisplayMode::Windowed;
+    }
+    app::ApplyDisplay();
+    app::Save();
+}
+
+bool Event(const void* sdl_event) {
+    const SDL_Event& e = *static_cast<const SDL_Event*>(sdl_event);
+    const Settings& s = Get();
+    switch (e.type) {
+        case SDL_EVENT_MOUSE_WHEEL:
+            if (s.keyboard) g_wheel += int(e.wheel.integer_y);
+            return false;
+        case SDL_EVENT_MOUSE_MOTION: {
+            if (!SDL_GetWindowRelativeMouseMode(Win())) return false;
+            static float fx = 0, fy = 0;  // the fractions kept for the next motion
+            fx += e.motion.xrel;
+            fy += e.motion.yrel;
+            int ix = int(fx), iy = int(fy);
+            fx -= float(ix);
+            fy -= float(iy);
+            g_mouse_dx += ix;
+            g_mouse_dy += iy;
+            return false;
+        }
+        case SDL_EVENT_KEY_DOWN:
+            if (e.key.scancode == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT) && !e.key.repeat) {
+                ToggleWindowed();
+                return true;
+            }
+            return false;
+        case SDL_EVENT_WINDOW_FOCUS_GAINED:
+            ApplyCursor();
+            return false;
+    }
+    return false;
+}
+#else
 bool Message(void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* result) {
     const Settings& s = Get();
     switch (msg) {
@@ -580,6 +731,7 @@ bool Message(void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* resu
     }
     return false;
 }
+#endif
 
 void Ui(double fps) {
     if (!Get().show_fps) return;
@@ -707,12 +859,18 @@ void Frame() {
     // the game thread waits here while the window is behind others
     if (s.bg_pause && !front) {
         audio::SetVolume(0.0f);
+#ifdef _WIN32
         ClipCursor(nullptr);
         // ends when the window closes too, or the game thread would hold the exit
         while (Get().bg_pause && !InFront() && IsWindow(Hwnd()) && IsWindowVisible(Hwnd())) Sleep(50);
+#else
+        while (Get().bg_pause && !InFront() && !(SDL_GetWindowFlags(Win()) & SDL_WINDOW_HIDDEN))
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+#endif
         audio::SetVolume(s.volume / 100.0f);
     }
-    // hold the cursor inside the window while the mouse moves the camera
+#ifdef _WIN32
+    // hold the cursor inside the window while the mouse moves the camera (relative mode holds it on Linux)
     static int frames = 0;
     if (s.keyboard && s.mouse_look && front && !g_in_menu && ++frames % 30 == 1) {
         RECT r;
@@ -720,6 +878,7 @@ void Frame() {
         MapWindowPoints(Hwnd(), nullptr, reinterpret_cast<POINT*>(&r), 2);
         ClipCursor(&r);
     }
+#endif
     GameOptions();
     FreeCamMenu();
     static bool level = false;
@@ -737,6 +896,11 @@ void Frame() {
 // backups\<time>, keeping the last 10.
 std::filesystem::path DataDir() {
     namespace fs = std::filesystem;
+#ifndef _WIN32
+    if (const char* x = std::getenv("XDG_DATA_HOME"); x && *x) return fs::path(x) / "were-rabbit-recomp";
+    if (const char* h = std::getenv("HOME"); h && *h) return fs::path(h) / ".local" / "share" / "were-rabbit-recomp";
+    return fs::path();
+#else
     using DosName = WCHAR* (*)(const char*);
     auto dos = reinterpret_cast<DosName>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "wine_get_dos_file_name"));
     if (dos) {
@@ -759,6 +923,7 @@ std::filesystem::path DataDir() {
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_SavedGames, KF_FLAG_CREATE, nullptr, &p))) base = p;
     CoTaskMemFree(p);
     return base.empty() ? fs::path() : base / L"Curse of the Were-Rabbit Recompiled";
+#endif
 }
 
 bool HasSave() {
@@ -792,10 +957,18 @@ std::filesystem::path Hdd() {
     }
     fs::create_directories(hdd, ec);
     if (fs::exists(hdd / "E" / "UDATA") && !fs::is_empty(hdd / "E" / "UDATA", ec)) {
+#ifdef _WIN32
         SYSTEMTIME t;
         GetLocalTime(&t);
         wchar_t name[32];
         swprintf(name, 32, L"%04u-%02u-%02u_%02u-%02u-%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+#else
+        std::time_t now = std::time(nullptr);
+        std::tm tm{};
+        localtime_r(&now, &tm);
+        char name[32];
+        std::strftime(name, sizeof(name), "%Y-%m-%d_%H-%M-%S", &tm);
+#endif
         fs::path dir = base / "backups" / name;
         fs::create_directories(dir, ec);
         fs::copy(hdd / "E", dir / "E", fs::copy_options::recursive, ec);
