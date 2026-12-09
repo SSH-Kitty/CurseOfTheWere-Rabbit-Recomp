@@ -1,0 +1,13 @@
+from rl import *
+t=Tex('128x128_9e6eb7bb741bf28e_DXT3.png')
+RED=(200,40,50)
+t.erase((33,12,94,30),RED,70,1); t.erase((56,29,72,34),(60,40,40),60,1)
+t.erase((48,31,77,41),(150,30,40),70,1)
+# banner lettering only: white inside the ring the text runs along (the shield's white bottom stays)
+bx=(20,90,108,126); m=t.mask(bx,(235,235,235),90,1)
+x0,y0,x1,y1=t.box(bx); yy,xx=np.mgrid[y0:y1,x0:x1]/t.K; rr=np.hypot(xx-64,yy-64)
+t.erase(bx,None,m=m&(rr>48)&(rr<58))
+t.text((35,14,92,29),'Grimsley','oswald',RED,weight=600,rough=0.15)
+t.text((50,32,75,39),'CITY','oswald',(160,28,38),weight=700,rough=0.12)
+t.arc(64,64,52.5,216,146,'THE SWEEPERS','narrow',(238,238,236),8.5,inner=True,rough=0.1)
+t.save('v_grim.png')

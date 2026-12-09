@@ -1,0 +1,15 @@
+from rl import *
+t=Tex('256x256_9f2efce4efb4ac27_DXT3.png')
+CH=(232,232,226); BLK=(22,22,22)
+for b in [(3,3,186,51),(10,62,170,86),(8,88,178,112),(14,123,128,167),(4,166,158,204),(10,204,88,227),(4,227,99,252)]: t.clear(b,CH)
+for b in [(160,130,256,152),(158,156,256,178),(168,182,252,204),(172,208,246,230),(166,234,252,256)]: t.clear(b,BLK)
+t.arc(94,663,642,-7.9,7.9,'GRIMSLEY','slab',CH,30,rough=0.3)
+t.text((17,66,165,83),'HOME OF THE SELF','slab',CH,rough=0.28)
+t.text((12,92,173,109),'SEALING STEM BOLT!','slab',CH,rough=0.28)
+t.text((22,131,120,155),'BEWARE','slab',CH,rough=0.3)
+t.text((10,173,152,198),'THE BUNNY!','slab',CH,rough=0.3)
+t.text((18,210,80,222),'FEATHERS','slab',CH,rough=0.28)
+t.text((10,232,93,245),'IS INNOCENT!','slab',CH,rough=0.28)
+for txt,b in [('SINISTER WALK',(166,134,250,147)),('DRUNKEN DRIVE',(162,160,253,174)),('MEAN STREET',(172,186,248,200)),
+              ('RAGE ROAD',(177,212,241,226)),('KIRSTY ALLEY',(170,238,246,252))]: t.text(b,txt,'oswald',BLK,weight=500)
+t.save('v_dec1.png')

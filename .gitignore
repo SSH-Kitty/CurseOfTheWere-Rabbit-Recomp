@@ -1,33 +1,19 @@
-# build
+# build output
 /out/
 /build/
-*.zip
 *.pdb
 *.exe
+*.dll
+*.lib
 *.obj
 *.o
+*.log
 
 # recompiled code, derived from the game
 /generated/
 
-# user's own game files
+# the user's own game files (never commit any game data)
 /assets/
-
-# runtime files
-settings.toml
-/logs/
-/hdd/
-/CrashDumps/
-
-# editors
-.vs/
-.vscode/
-.idea/
-
-# Local temporary folder
-.local
-
-# game data must never be committed
 *.iso
 *.xiso
 *.xbe
@@ -35,5 +21,58 @@ settings.toml
 *.xwb
 *.xpr
 *.zap
+*.ovl
 *.fmv
+*.dgf
+*.bin
+*.cue
+
+# archives (game dumps, builds, texture packs)
+*.zip
+*.7z
+*.rar
+*.tar
+*.tar.*
+*.tgz
+
+# images, audio and video: textures, captures and movies are game-derived
+*.png
+*.jpg
+*.jpeg
+*.bmp
+*.dds
+*.tga
+*.npz
+*.wav
+*.wma
+*.mp3
+*.ogg
+*.mp4
+*.mkv
+*.webm
+
+# fonts used by the texture tools (download them yourself, see the tool scripts)
+*.ttf
+*.otf
+
+# game texture lists made from the game data
+tools/wrhd/textures/map/*.csv
+tools/wrhd/textures/map/sheets/
+
+# runtime files
+settings.toml
+/logs/
+/hdd/
+/captures/
+/CrashDumps/
+*.dmp
+
+# local only
+/hd-backup/
+.local
+
+# editors
+.vs/
+.vscode/
+.idea/
 __pycache__/

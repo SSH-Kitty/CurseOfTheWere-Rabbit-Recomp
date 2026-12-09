@@ -1,0 +1,22 @@
+from rl import *
+t=Tex('256x256_2809e826a0f4c106_DXT1.png')
+NAVY=(43,46,57); CREAM=(232,222,186); SH=(20,20,26)
+# the board's lettering (the swirls around "The" stay)
+for b in [(40,8,70,20),(9,20,100,44),(14,62,99,86),(10,84,99,106),(24,105,88,116)]: t.erase_bg(b,NAVY,48,1)
+t.erase((26,42,96,56),CREAM,75,1)  # by colour: the gold ornament under it stays
+t.text((44,10,66,18),'The','script',CREAM,blur=0.5)
+t.arc(57,108,78,-35,35,"SAILORS'",'rye',CREAM,15,shadow=(1.2,1.2,SH))
+t.arc(60,125,78,-24,24,'ANCIENT ORDER OF','romanb',CREAM,4.2)
+t.text((17,64,98,72.5),'GOODTIMES &','roman',CREAM)
+t.text((22,75.5,94.5,84),'MARRIMENT','roman',CREAM)
+t.text((14,85,103,104),'Society','rye',CREAM,shadow=(1.2,1.2,SH))
+t.text((27,106,84.5,114),'Sport, Victuals & Libation','script',CREAM,fit='box')
+# The Wreck Inn: one line across two strips (row 1 x 152..256, row 2 x 0..), split where the strip ends
+BROWN=(68,56,52)
+t.erase_bg((148,138,256,163),BROWN,55,1); t.erase_bg((0,184,132,211),BROWN,55,1)
+K=t.K; g=t.glyphs('The Wreck Inn',font('fraktur',400)); h=17.5*K; g=g.resize((int(g.width*h/g.height),int(h)),Image.LANCZOS)
+W=int((379-152)*K); g=g.resize((W,g.height),Image.LANCZOS)
+cut=int((256-152)*K)
+t.layers.append(dict(m=g.crop((0,0,cut,g.height)),x=int(152*K),y=int(142.5*K),col=(228,204,24),shadow=(1,1,(30,24,10)),outline=None,rough=0,blur=0.6))
+t.layers.append(dict(m=g.crop((cut,0,W,g.height)),x=0,y=int(187.5*K),col=(228,204,24),shadow=(1,1,(30,24,10)),outline=None,rough=0,blur=0.6))
+t.save('v_sail.png')

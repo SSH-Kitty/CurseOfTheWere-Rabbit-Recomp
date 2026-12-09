@@ -1,0 +1,10 @@
+from rl import *
+t=Tex('128x128_0f4c22ab5e3f3dda_DXT3.png')
+WH=(236,232,214); OUT=(52,36,20); EXT=(120,80,40)
+t.erase((30,6,100,38),WH,75,1); t.erase((30,6,100,38),OUT,70,1)
+for b in [(10,64,44,122),(86,64,124,122),(30,84,100,122)]: t.erase(b,WH,75,1)
+for b in [(12,68,34,112),(94,66,124,112),(30,97,100,122)]: t.erase(b,OUT,70,1)
+t.text((36,10,94,21),'BUNNY','bowlby',WH,angle=-8,outline=(6,OUT),shadow=(8,8,EXT))
+t.text((40,22,90,34),'HOPPER','bowlby',WH,angle=-8,outline=(6,OUT),shadow=(8,8,EXT))
+t.arc(64,62,46,252,110,'CHALLENGE','bowlby',WH,14,inner=True,outline=(6,OUT),shadow=(8,8,EXT))
+t.save('v_bun.png')

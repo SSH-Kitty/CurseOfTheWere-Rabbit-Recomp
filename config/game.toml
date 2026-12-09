@@ -374,3 +374,24 @@ XPP_MemoryUnitType          = 0x32CA40
 # convention: a register (eax ebx ecx edx esi edi ebp) or "stack" for the next stack slot, which the callee pops
 [abi]
 
+
+# Recomp section in the pause menu's Options screen (src/game/options_menu.cpp): after the section label loop
+[[hook]]
+at = 0x00172EA5
+call = "AddRecompSection"
+
+# Main menu: the shown item index turned into the game's own, Quit Game (src/game/options_menu.cpp)
+[[hook]]
+at = 0x00151F1E
+call = "MainMenuSelect"
+
+
+# Main menu list drawn further right, under the logo (src/game/options_menu.cpp)
+[[hook]]
+at = 0x001B9F02
+call = "MainMenuTextX"
+
+# Title screen prompt reworded for the PC (src/game/options_menu.cpp)
+[[hook]]
+at = 0x00155424
+call = "TitlePrompt"

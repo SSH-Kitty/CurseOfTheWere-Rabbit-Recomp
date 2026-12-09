@@ -1,0 +1,13 @@
+from rl import *
+t=Tex('128x128_39b8b0b6e87fc482_DXT1.png')
+INK=(66,84,80)
+t.erase((8,16,74,118),INK,75,1)
+t.text((16,20,62,31),"ROB'S",'sans',INK,rough=0.12)
+t.text((18,37,59,47),'BOAT','sans',INK,rough=0.12)
+t.text((20,53,57,63),'HIRE','sans',INK,rough=0.12)
+t.text((20,74,58,80),'SPECIAL','sans',INK,rough=0.1)
+t.text((18,83,61,89),'KIDS AND','sans',INK,rough=0.1)
+t.text((11,93,68,99),'DOGS OFFER','sans',INK,rough=0.1)
+t.text((22,107,57,111),"(WE'LL GET RID",'sans',INK)
+t.text((20,112,59,115),'OF BOTH FOR YOU)','sans',INK)
+t.save('v_rob.png')

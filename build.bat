@@ -1,6 +1,6 @@
 @echo off
 setlocal
-set "GAME_TITLE=Were-Rabbit Recomp"
+set "GAME_TITLE=Curse of the Were-Rabbit Recompiled"
 set "GAME_XBE=default.xbe"
 set "GAME_EXE=WereRabbit"
 title %GAME_TITLE% - Build
