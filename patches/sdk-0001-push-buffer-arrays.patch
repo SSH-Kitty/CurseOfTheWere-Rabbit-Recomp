@@ -169,7 +169,7 @@ index 1d3bbdb..bac7f84 100644
      add_dependencies(${target} recompile_${target} compiler_files)
      # the import library of what the executable exports to its DLL goes to the compiler folder
 diff --git a/runtime/app/app.h b/runtime/app/app.h
-index 9c1f9e5..588fe64 100644
+index 9c1f9e5..51216f4 100644
 --- a/runtime/app/app.h
 +++ b/runtime/app/app.h
 @@ -31,8 +31,14 @@ struct Settings {
@@ -197,9 +197,13 @@ index 9c1f9e5..588fe64 100644
  
  std::filesystem::path ExeDir();
  // the game in assets (game_files.cpp): its folder and this executable's xbe, from the extracted files or a disc
-@@ -67,7 +75,12 @@ std::string Sha1(const std::vector<uint8_t>& data);  // lower case hex
+@@ -66,8 +74,16 @@ std::string Sha1(const std::vector<uint8_t>& data);  // lower case hex
+ // the recompiled code, <exe>.dll, built from the game in assets when missing or out of date (game_code.cpp) and
  // loaded; false after telling the player why the game cannot start, or when they chose not to start it yet
  bool PrepareGameCode(const GameFiles& game);
++std::filesystem::path ArgPath(const char* name);  // the value after this option (--data-dir), empty without
++bool ArgFlag(const char* name);                   // this option is on the command line (--prepare-only)
++bool Headless();                                  // --prepare-only: no windows or message boxes, progress on stdout
  int Instance();  // --instance N on the command line, 0 without: a second copy on this PC for system link tests
 -void* Window();  // HWND
 +void* Window();  // HWND, SDL_Window on Linux
@@ -211,7 +215,7 @@ index 9c1f9e5..588fe64 100644
  // boot splash: GameInfo::splash .bmp or .png beside the exe, up before the game window
  bool OpenSplash();        // window thread, at launch; false without one, and the game window opens at once
  void SplashFirstFrame();  // the game's first Swap: waits out the splash's minimum, then opens the game window
-@@ -105,9 +118,13 @@ struct GameInfo {
+@@ -105,9 +121,13 @@ struct GameInfo {
      void (*window)(void* hwnd);    // the game window is up, before boot
      // window thread, each message after ImGui's; true returns result instead of the host's handling
      bool (*message)(void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* result);
@@ -225,16 +229,84 @@ index 9c1f9e5..588fe64 100644
      // xbe file name, SHA-1: other releases the executable runs, each from its own [xbe] named config
      std::vector<std::pair<const char*, const char*>> releases;
  };
+diff --git a/runtime/app/game_code.cpp b/runtime/app/game_code.cpp
+index a9ad5ad..c73cd8a 100644
+--- a/runtime/app/game_code.cpp
++++ b/runtime/app/game_code.cpp
+@@ -8,6 +8,8 @@
+ #ifndef NOMINMAX
+ #define NOMINMAX
+ #endif
++#include <cstdio>
++#include <cstring>
+ #include <windows.h>
+ #include <xinput.h>
+ 
+@@ -723,8 +725,53 @@ void ShowFailure() {
+     MessageBoxW(nullptr, text.c_str(), kGame.title, MB_ICONERROR);
+ }
+ 
++
++// UTF-8 for stdout (the launcher reads it)
++std::string Narrow(const std::wstring& w) {
++    if (w.empty()) return {};
++    int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), int(w.size()), nullptr, 0, nullptr, nullptr);
++    std::string out(size_t(n), '\0');
++    WideCharToMultiByte(CP_UTF8, 0, w.data(), int(w.size()), out.data(), n, nullptr, nullptr);
++    return out;
++}
++
++// --prepare-only: no window. The launcher reads one line per update on stdout (see game_code_linux.cpp for the format)
++// and sends "cancel" on stdin, or closes it, to stop.
++bool BuildHeadless(std::vector<Target>& targets) {
++    if (std::wstring blocker = Blocker(targets); !blocker.empty()) {
++        std::printf("failed %s\n", Narrow(blocker).c_str());
++        std::fflush(stdout);
++        return false;
++    }
++    fs::path cancel = ArgPath("--status-file");
++    if (!cancel.empty()) cancel += ".cancel";
++    std::atomic<bool> done{false};
++    bool ok = false;
++    std::thread worker([&] {
++        ok = Build(targets);
++        done = true;
++    });
++    while (!done) {
++        std::error_code ec;
++        if (!cancel.empty() && fs::exists(cancel, ec)) g_progress.cancel = true;
++        const char* stage = g_progress.stage == Stage::Translating ? "translate" : g_progress.stage == Stage::Compiling ? "compile" : "link";
++        double frac = g_progress.stage == Stage::Compiling && g_progress.bytes_total ? double(g_progress.bytes_done) / double(g_progress.bytes_total)
++                      : g_progress.stage == Stage::Translating ? 0.0 : 1.0;
++        std::printf("progress %s %d %u %u -1\n", stage, int(frac * 1000.0 + 0.5), g_progress.files_done.load(), g_progress.files_total.load());
++        std::fflush(stdout);
++        for (int i = 0; i < 5 && !done; i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
++    }
++    worker.join();
++    if (!ok) {
++        std::printf("failed %s\n", g_progress.cancel ? "cancelled" : ("Preparing the game failed. " + Narrow(g_failure)).c_str());
++        std::fflush(stdout);
++    }
++    return ok;
++}
++
+ // the build on its own thread, the window on this one; false when it failed, the player stopped it, or chose Exit
+ bool BuildWithWindow(std::vector<Target>& targets) {
++    if (Headless()) return BuildHeadless(targets);
+     if (std::wstring blocker = Blocker(targets); !blocker.empty()) {
+         MessageBoxW(nullptr, blocker.c_str(), kGame.title, MB_ICONERROR);
+         return false;
 diff --git a/runtime/app/game_code_linux.cpp b/runtime/app/game_code_linux.cpp
 new file mode 100644
-index 0000000..fcfbe9e
+index 0000000..eafeb3c
 --- /dev/null
 +++ b/runtime/app/game_code_linux.cpp
-@@ -0,0 +1,594 @@
+@@ -0,0 +1,646 @@
 +// Linux: the recompiled code is built on the player's PC, as game_code.cpp does on Windows: xbe_recomp translates each
 +// xbe of GameInfo::images to C++, clang compiles that and links it into <exe>.so beside the executable. The compiler is
 +// compiler/clang++ when a release bundles one, else the system's clang. The first start does this behind a progress
 +// window; finished objects are kept, so a closed window or a crash loses only the files in progress.
++#include <cstdio>
 +#include <fcntl.h>
 +#include <signal.h>
 +#include <sys/file.h>
@@ -750,8 +822,59 @@ index 0000000..fcfbe9e
 +    return SDL_ShowMessageBox(&box, &picked) && picked == 1;
 +}
 +
++
++// --prepare-only: no window. It prints one line per update, to --status-file when given:
++//   progress <translate|compile|link> <permille> <files done> <files total> <minutes left, -1 unknown>
++//   failed <what went wrong>      log <one of the last lines of compile.log>
++// Creating <status file>.cancel stops it; what is done is kept, so the next run carries on.
++bool BuildHeadless(std::vector<Target>& targets) {
++    fs::path clang = Clang();
++    if (std::string blocker = Blocker(targets, clang); !blocker.empty()) {
++        std::printf("failed %s\n", blocker.c_str());
++        std::fflush(stdout);
++        return false;
++    }
++    fs::path cancel = ArgPath("--status-file");
++    if (!cancel.empty()) cancel += ".cancel";
++    std::atomic<bool> done{false};
++    bool ok = false;
++    std::thread worker([&] {
++        ok = Build(targets, clang);
++        done = true;
++    });
++    while (!done) {
++        std::error_code ec;
++        if (!cancel.empty() && fs::exists(cancel, ec)) g_progress.cancel = true;
++        const char* stage = g_progress.stage == Stage::Translating ? "translate" : g_progress.stage == Stage::Compiling ? "compile" : "link";
++        long minutes = -1;
++        if (g_progress.stage == Stage::Compiling && g_progress.files_done >= g_progress.first_wave && g_progress.bytes_done) {
++            double left = double(NowMs() - g_progress.compile_start) * double(g_progress.bytes_total - g_progress.bytes_done) /
++                          double(g_progress.bytes_done);
++            minutes = long(left / 60000.0 + 0.5);
++        }
++        std::printf("progress %s %d %u %u %ld\n", stage, int(Fraction() * 1000.0f + 0.5f), g_progress.files_done.load(),
++                    g_progress.files_total.load(), minutes);
++        std::fflush(stdout);
++        for (int i = 0; i < 5 && !done; i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
++    }
++    worker.join();
++    if (!ok) {
++        if (g_progress.cancel) std::printf("failed cancelled\n");
++        else {
++            std::printf("failed Preparing the game failed. %s\n", g_failure.c_str());
++            std::string tail = CompileLogTail(), line;
++            for (char c : tail + "\n")
++                if (c == '\n') { if (!line.empty()) std::printf("log %s\n", line.c_str()); line.clear(); }
++                else line += c;
++        }
++        std::fflush(stdout);
++    }
++    return ok;
++}
++
 +// the build on its own thread, the window on this one; false when it failed, the player stopped it or chose Exit
 +bool BuildWithWindow(std::vector<Target>& targets) {
++    if (Headless()) return BuildHeadless(targets);
 +    fs::path clang = Clang();
 +    if (std::string blocker = Blocker(targets, clang); !blocker.empty()) {
 +        MessageBox(std::wstring(blocker.begin(), blocker.end()), true);
@@ -862,10 +985,91 @@ index a7ddee4..7371cbb 100644
      kernel::MountDisc(std::move(other_disc));
      return true;
 diff --git a/runtime/app/main.cpp b/runtime/app/main.cpp
-index cdd9cdb..1554f4c 100644
+index cdd9cdb..7ef0a60 100644
 --- a/runtime/app/main.cpp
 +++ b/runtime/app/main.cpp
-@@ -304,7 +304,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
+@@ -12,7 +12,10 @@
+ #include <algorithm>
+ #include <chrono>
+ #include <csignal>
++#include <cstring>
+ #include <cwchar>
++#include <vector>
++#include <shellapi.h>
+ #include <thread>
+ 
+ #include <imgui.h>
+@@ -179,6 +182,40 @@ std::filesystem::path ExeDir() {
+     return std::filesystem::path(p).parent_path();
+ }
+ 
++namespace {
++const std::vector<std::wstring>& Args() {
++    static const std::vector<std::wstring> args = [] {
++        std::vector<std::wstring> out;
++        int n = 0;
++        if (wchar_t** v = CommandLineToArgvW(GetCommandLineW(), &n)) {
++            out.assign(v, v + n);
++            LocalFree(v);
++        }
++        return out;
++    }();
++    return args;
++}
++}  // namespace
++
++std::filesystem::path ArgPath(const char* name) {
++    std::wstring w(name, name + std::strlen(name));
++    const auto& a = Args();
++    for (size_t i = 0; i + 1 < a.size(); i++)
++        if (a[i] == w) return std::filesystem::path(a[i + 1]);
++    return {};
++}
++
++bool ArgFlag(const char* name) {
++    std::wstring w(name, name + std::strlen(name));
++    const auto& a = Args();
++    return std::find(a.begin(), a.end(), w) != a.end();
++}
++
++bool Headless() {
++    static const bool h = ArgFlag("--prepare-only");
++    return h;
++}
++
+ int Instance() {
+     static const int n = [] {
+         const wchar_t* p = std::wcsstr(GetCommandLineW(), L"--instance");
+@@ -253,6 +290,15 @@ RECT StartRect() {
+ }  // namespace
+ 
+ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
++    // the launcher reads what --prepare-only prints from this file: Proton does not pass stdout on
++    if (auto out = app::ArgPath("--status-file"); !out.empty() && !_wfreopen(out.c_str(), L"w", stdout)) return 1;
++#ifdef GAME_VERSION
++    if (app::ArgFlag("--version")) {
++        std::printf("%s\n", GAME_VERSION);
++        std::fflush(stdout);
++        return 0;
++    }
++#endif
+     SetUnhandledExceptionFilter(app::WriteCrashDump);
+     std::signal(SIGABRT, [](int) { app::WriteCrashDump(nullptr); });
+     timeBeginPeriod(1);
+@@ -270,6 +316,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
+     app::GameFiles game;
+     if (!app::FindGame(game)) return 1;
+     if (!app::PrepareGameCode(game)) return 1;
++    if (app::Headless()) {  // the launcher built the game code ahead of time: nothing more to do
++        std::printf("done ok\n");
++        std::fflush(stdout);
++        logx::Flush();
++        std::_Exit(0);  // as kernel::Shutdown does: background threads would otherwise keep the process alive
++    }
+ 
+     bool splash = app::OpenSplash(), handover = app::StartHandover();
+ 
+@@ -304,7 +356,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
      std::wstring hdd = app::Instance() > 1 ? L"hdd" + std::to_wstring(app::Instance()) : L"hdd";
      if (app::Instance())
          SetWindowTextW(app::g_hwnd, (std::wstring(app::kGame.title) + L" [" + std::to_wstring(app::Instance()) + L"]").c_str());
@@ -878,10 +1082,10 @@ index cdd9cdb..1554f4c 100644
          return 1;
 diff --git a/runtime/app/main_linux.cpp b/runtime/app/main_linux.cpp
 new file mode 100644
-index 0000000..6b47fa3
+index 0000000..7c0feb4
 --- /dev/null
 +++ b/runtime/app/main_linux.cpp
-@@ -0,0 +1,255 @@
+@@ -0,0 +1,288 @@
 +// the host on Linux: SDL window, event loop, crash log; the game is described by app::kGame. The game code is built
 +// by game_code_linux.cpp; there is no boot splash or window handover yet.
 +#include <signal.h>
@@ -992,6 +1196,13 @@ index 0000000..6b47fa3
 +
 +bool MessageBox(const std::wstring& text, bool error, bool yes_no) {
 +    std::string title = Utf8(kGame.short_title), body = Utf8(text);
++    if (Headless()) {  // the launcher reads stdout; a question counts as "no"
++        for (char& c : body)
++            if (c == '\n') c = ' ';
++        std::printf("%s %s\n", error || yes_no ? "failed" : "note", body.c_str());
++        std::fflush(stdout);
++        return false;
++    }
 +    if (!yes_no) {
 +        SDL_ShowSimpleMessageBox(error ? SDL_MESSAGEBOX_ERROR : SDL_MESSAGEBOX_WARNING, title.c_str(), body.c_str(), g_window);
 +        return false;
@@ -1006,6 +1217,19 @@ index 0000000..6b47fa3
 +std::filesystem::path ExeDir() {
 +    std::error_code ec;
 +    return std::filesystem::read_symlink("/proc/self/exe", ec).parent_path();
++}
++
++std::filesystem::path ArgPath(const char* name) {
++    for (size_t i = 0; i + 1 < g_args.size(); i++)
++        if (g_args[i] == name) return std::filesystem::path(g_args[i + 1]);
++    return {};
++}
++
++bool ArgFlag(const char* name) { return HasArg(name); }
++
++bool Headless() {
++    static const bool h = HasArg("--prepare-only");
++    return h;
 +}
 +
 +int Instance() {
@@ -1064,6 +1288,13 @@ index 0000000..6b47fa3
 +
 +int main(int argc, char** argv) {
 +    app::g_args.assign(argv, argv + argc);
++    if (auto out = app::ArgPath("--status-file"); !out.empty() && !std::freopen(out.c_str(), "w", stdout)) return 1;
++#ifdef GAME_VERSION
++    if (app::HasArg("--version")) {
++        std::printf("%s\n", GAME_VERSION);
++        return 0;
++    }
++#endif
 +    struct sigaction sa{};
 +    sa.sa_sigaction = app::CrashLog;
 +    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
@@ -1089,6 +1320,12 @@ index 0000000..6b47fa3
 +    app::GameFiles game;
 +    if (!app::FindGame(game)) return 1;
 +    if (!app::PrepareGameCode(game)) return 1;
++    if (app::Headless()) {  // the launcher built the game code ahead of time: nothing more to do
++        std::printf("done ok\n");
++        std::fflush(stdout);
++        logx::Flush();
++        std::_Exit(0);  // as kernel::Shutdown does: background threads would otherwise keep the process alive
++    }
 +
 +    std::string title = app::Utf8(app::kGame.title);
 +    if (app::Instance()) title += " [" + std::to_string(app::Instance()) + "]";
@@ -1138,7 +1375,7 @@ index 0000000..6b47fa3
 +    kernel::Shutdown(0);
 +}
 diff --git a/runtime/app/settings.cpp b/runtime/app/settings.cpp
-index fef8136..495a0e7 100644
+index fef8136..ca0b2d2 100644
 --- a/runtime/app/settings.cpp
 +++ b/runtime/app/settings.cpp
 @@ -1,4 +1,5 @@
@@ -1157,7 +1394,18 @@ index fef8136..495a0e7 100644
  
  #include <algorithm>
  #include <fstream>
-@@ -43,8 +47,12 @@ std::filesystem::path File() { return ExeDir() / kGame.settings; }
+@@ -37,14 +41,22 @@ Renderer ParseRenderer(const toml::table& t, Renderer fallback) {
+     return fallback;
+ }
+ 
+-std::filesystem::path File() { return ExeDir() / kGame.settings; }
++std::filesystem::path File() {
++    // the launcher runs each profile with --data-dir <profile folder>, which holds its own settings.toml
++    if (std::filesystem::path d = ArgPath("--data-dir"); !d.empty()) return d / kGame.settings;
++    return ExeDir() / kGame.settings;
++}
+ 
+ }  // namespace
  
  // Wine and Proton run Vulkan natively and Direct3D through a translation layer
  Renderer DefaultRenderer() {
@@ -1170,7 +1418,7 @@ index fef8136..495a0e7 100644
  }
  
  Settings& Get() {
-@@ -69,8 +77,13 @@ void Load() {
+@@ -69,8 +81,13 @@ void Load() {
      s.fps_cap = t["fps_cap"].value_or(s.fps_cap);
      s.vsync = t["vsync"].value_or(s.vsync);
      s.aniso = t["anisotropic_filtering"].value_or(s.aniso);
@@ -1184,7 +1432,7 @@ index fef8136..495a0e7 100644
      s.dump_textures = t["dump_textures"].value_or(s.dump_textures);
      s.texture_dump_format = std::min(t["texture_dump_format"].value_or(s.texture_dump_format), 1u);
      s.join_ip = t["join_ip"].value_or(s.join_ip);
-@@ -94,8 +107,13 @@ toml::table Table() {
+@@ -94,8 +111,13 @@ toml::table Table() {
                    {"fps_cap", int64_t(s.fps_cap)},
                    {"vsync", s.vsync},
                    {"anisotropic_filtering", int64_t(s.aniso)},
@@ -1198,7 +1446,7 @@ index fef8136..495a0e7 100644
                    {"dump_textures", s.dump_textures},
                    {"texture_dump_format", int64_t(s.texture_dump_format)},
                    {"join_ip", s.join_ip},
-@@ -117,7 +135,12 @@ void Save() {
+@@ -117,7 +139,12 @@ void Save() {
      std::ofstream f(tmp);
      f << Table() << "\n";
      f.close();
@@ -1211,7 +1459,7 @@ index fef8136..495a0e7 100644
  }
  
  void LogSettings() {
-@@ -129,6 +152,19 @@ void LogSettings() {
+@@ -129,6 +156,19 @@ void LogSettings() {
          if (!line.empty()) LOGR("  %s", line.c_str());
  }
  
@@ -1231,7 +1479,7 @@ index fef8136..495a0e7 100644
  Mode Desktop() {
      HMONITOR mon = MonitorFromWindow(static_cast<HWND>(Window()), MONITOR_DEFAULTTOPRIMARY);
      MONITORINFOEXW mi{};
-@@ -139,6 +175,7 @@ Mode Desktop() {
+@@ -139,6 +179,7 @@ Mode Desktop() {
          return {dm.dmPelsWidth, dm.dmPelsHeight};
      return {uint32_t(GetSystemMetrics(SM_CXSCREEN)), uint32_t(GetSystemMetrics(SM_CYSCREEN))};
  }
@@ -1239,7 +1487,7 @@ index fef8136..495a0e7 100644
  
  Mode Output() {
      const Settings& s = Get();
-@@ -152,14 +189,22 @@ Mode CachedOutput() {
+@@ -152,14 +193,22 @@ Mode CachedOutput() {
      struct Key {
          uint32_t width;
          uint32_t height;
@@ -1262,7 +1510,7 @@ index fef8136..495a0e7 100644
      std::lock_guard<std::mutex> guard(lock);
      if (!(now == key) || !mode.height) {
          key = now;
-@@ -174,6 +219,12 @@ bool Widescreen() {
+@@ -174,6 +223,12 @@ bool Widescreen() {
      return m.width * 2 >= m.height * 3;  // 3:2 or wider
  }
  

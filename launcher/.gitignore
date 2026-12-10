@@ -1,0 +1,16 @@
+ui/node_modules/
+ui/dist/
+src-tauri/target/
+src-tauri/gen/
+art/milky.svg
+art/milky.png
+art/*.json
+art/al-*.svg
+art/al-*.png
+art/wx-*.svg
+art/wx-*.png
+src-tauri/runtime/
+src-tauri/runtime-win/
+src-tauri/runtime*.zip
+# the root .gitignore leaves out every png
+!src-tauri/icons/*.png

@@ -896,6 +896,8 @@ void Frame() {
 // backups\<time>, keeping the last 10.
 std::filesystem::path DataDir() {
     namespace fs = std::filesystem;
+    // the launcher runs each profile with --data-dir <profile folder> (hdd\ and backups\ inside)
+    if (fs::path d = app::ArgPath("--data-dir"); !d.empty()) return d;
 #ifndef _WIN32
     if (const char* x = std::getenv("XDG_DATA_HOME"); x && *x) return fs::path(x) / "were-rabbit-recomp";
     if (const char* h = std::getenv("HOME"); h && *h) return fs::path(h) / ".local" / "share" / "were-rabbit-recomp";
@@ -950,7 +952,7 @@ std::filesystem::path Hdd() {
     if (base.empty()) return app::ExeDir() / "hdd";
     fs::path hdd = base / "hdd", old = app::ExeDir() / "hdd";
     std::error_code ec;
-    if (!fs::exists(hdd) && fs::exists(old / "E")) {
+    if (app::ArgPath("--data-dir").empty() && !fs::exists(hdd) && fs::exists(old / "E")) {
         fs::create_directories(hdd, ec);
         fs::copy(old, hdd, fs::copy_options::recursive, ec);
         LOGR("saves: copied %s to %s%s", old.string().c_str(), hdd.string().c_str(), ec ? " (failed)" : "");

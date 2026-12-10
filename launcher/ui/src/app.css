@@ -1,0 +1,525 @@
+/* Ported from the approved prototype (notes/launcher-prototype). Split into component styles over time. */
+/* base reset (the prototype got this from its host page) */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-size: 14px; }
+img { max-width: 100%; }
+[hidden] { display: none !important; }
+
+/* Layout: frameless app window — top bar (collapse · page title · profile · theme · cog · logo · window buttons),
+   collapsible left rail with version pill, glass clay cards over a day/night scene. */
+:root {
+  --ink: #ffffff;               /* all text, both themes */
+  --ink-soft: rgba(255,255,255,.78);
+  --ink-faint: rgba(255,255,255,.55);
+  --glass: rgba(70, 48, 32, .42);           /* day: warm clay glass */
+  --glass-strong: rgba(62, 40, 26, .72);
+  --glass-edge: rgba(255, 236, 200, .28);
+  --rail: rgba(66, 44, 28, .50);
+  --bar: rgba(58, 38, 24, .55);
+  --cheese: #f4c64e;
+  --cheese-deep: #c9962a;
+  --carrot: #e8723a;
+  --carrot-deep: #b24d1c;
+  --leaf: #5fae5a;
+  --danger: #e0553f;
+  --warn: #f0a63a;
+  --ok: #6cc76a;
+  --clay-shadow: 0 6px 0 rgba(0,0,0,.25), 0 14px 26px rgba(0,0,0,.25);
+  --f-display: "Fredoka", "Nunito", "Arial Rounded MT Bold", system-ui, sans-serif;
+  --f-body: "Nunito", "Fredoka", system-ui, sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", monospace;
+  --scene-day: block; --scene-night: none;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --glass: rgba(12, 18, 36, .44); --glass-strong: rgba(10, 15, 30, .78); --glass-edge: rgba(190, 210, 255, .18);
+  --rail: rgba(8, 12, 26, .55); --bar: rgba(6, 10, 22, .55);
+  --scene-day: none; --scene-night: block; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --glass: rgba(12, 18, 36, .44); --glass-strong: rgba(10, 15, 30, .78); --glass-edge: rgba(190, 210, 255, .18);
+  --rail: rgba(8, 12, 26, .55); --bar: rgba(6, 10, 22, .55);
+  --scene-day: none; --scene-night: block; color-scheme: dark; }
+
+/* time-of-day UI palettes: cards, bars and every popup take the garden's colours (text stays white) */
+:root { --scrim: rgba(5, 8, 18, .55); --tint: rgba(244,198,78,.10); }
+:root[data-tod="dawn"]  { --glass: rgba(96, 58, 98, .2); --glass-strong: rgba(80, 46, 86, .84); --glass-edge: rgba(255, 210, 222, .32); --rail: rgba(74, 44, 82, .52); --bar: rgba(66, 38, 76, .56); --scrim: rgba(46, 20, 56, .42); --tint: rgba(255, 170, 160, .14); }
+:root[data-tod="day"]   { --glass: rgba(34, 74, 56, .2); --glass-strong: rgba(26, 62, 46, .86); --glass-edge: rgba(214, 255, 222, .28); --rail: rgba(26, 60, 44, .52); --bar: rgba(22, 52, 38, .56); --scrim: rgba(10, 38, 26, .38); --tint: rgba(180, 230, 140, .12); }
+:root[data-tod="dusk"]  { --glass: rgba(84, 40, 60, .22); --glass-strong: rgba(70, 30, 50, .86); --glass-edge: rgba(255, 186, 146, .32); --rail: rgba(64, 28, 48, .54); --bar: rgba(56, 24, 44, .58); --scrim: rgba(44, 12, 30, .48); --tint: rgba(255, 150, 90, .14); }
+:root[data-tod="night"] { --glass: rgba(24, 16, 56, .24); --glass-strong: rgba(18, 12, 44, .86); --glass-edge: rgba(200, 184, 255, .24); --rail: rgba(14, 10, 38, .56); --bar: rgba(12, 8, 34, .6); --scrim: rgba(6, 4, 22, .55); --tint: rgba(170, 150, 255, .12); }
+.card, .modal, .wizard, .rail, .topbar, .menu, .update-pop, .toast, .tt, .icon-btn, .profile-btn, .version { transition: background-color 1.2s ease, border-color 1.2s ease; }
+.wiz-foot { background: var(--tint) !important; }
+
+html, body { height: 100%; }
+body { background: #0b1022; color: var(--ink); font-family: var(--f-body); font-size: 15px; overflow: hidden;
+  -webkit-font-smoothing: antialiased; }
+* { box-sizing: border-box; }
+button, input, select { font: inherit; color: inherit; }
+button, [role="button"], label.switch, .tab, .nav a, select, .chip-key, .drop { cursor: pointer; }
+:disabled, .is-locked { cursor: not-allowed !important; }
+:focus-visible { outline: 3px solid var(--cheese); outline-offset: 2px; border-radius: 10px; }
+h1, h2, h3, .display { font-family: var(--f-display); font-weight: 600; letter-spacing: .2px; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(22px, 14px + 1.3cqi, 34px); } h2 { font-size: clamp(18px, 13px + .7cqi, 23px); } h3 { font-size: clamp(15.5px, 12px + .45cqi, 18px); }
+p { margin: 0; line-height: 1.5; }
+.muted { color: var(--ink-soft); } .faint { color: var(--ink-faint); }
+.mono { font-family: var(--f-mono); font-size: 12.5px; }
+a { color: var(--cheese); }
+
+/* ---------- scene ---------- */
+.scene { position: fixed; inset: 0; z-index: 0; overflow: hidden; }
+.sun { position: absolute; top: 9%; right: 14%; width: 110px; height: 110px; border-radius: 50%;
+  background: radial-gradient(circle at 38% 35%, #fff6c8, #ffd85a 55%, #f4b43a); box-shadow: 0 0 60px 20px rgba(255,214,90,.45); }
+.cloud { position: absolute; width: 180px; height: 56px; background: #fff; border-radius: 40px; opacity: .92;
+  box-shadow: inset 0 -8px 0 rgba(150,180,210,.35); animation: drift 70s linear infinite; }
+.cloud::before, .cloud::after { content: ""; position: absolute; background: #fff; border-radius: 50%; }
+.cloud::before { width: 80px; height: 80px; left: 26px; top: -40px; } .cloud::after { width: 60px; height: 60px; left: 90px; top: -28px; }
+@keyframes drift { from { transform: translateX(-260px); } to { transform: translateX(110vw); } }
+.scene[data-season="spring"][data-time="dawn"] { --h1:#c2c083; --h2:#a9b46e; --h3:#92a85d; --hedge:#6b9148; --hedge2:#5a803e; --grass1:#98b35f; --grass2:#abbd6d; --grass3:#799e49; --path:#dbad8d; --path2:#c99d7b; --soil:#854f37; --soil2:#6c402c; --wood:#ac6c47; --wood2:#935a39; --woodD:#77492f; --post:#855235; --brick:#ba6046; --brick2:#a2523a; --mortar:#dca188; --slate:#6b636d; --slate2:#5b545e; --render:#e9bca7; --roof:#5d5257; --felt:#4d4244; --frame:#f3ccc2; --glass:#d3c6c5; --win:#f0c98a; --door:#4e634c; --door2:#863d33; --bark:#855238; --lf1:#c1c57b; --lf2:#9cb45c; --lf3:#7c9c49; --lf4:#648a3e; --apple:#f8abb2; --cab1:#a7b272; --cab2:#87a059; --cab3:#6a8846; --carrotTop:#7b9b48; --carrot:#ef6f33; --pump1:#f17c2f; --pump2:#e26924; --pump3:#cd591c; --pumpS:#6c7330; --marrow1:#6a883c; --marrow2:#afb46b; --sunP:#f7ad36; --sunC:#ffd27a; --stem:#7b9846; --cane:#cc8f5f; --bean:#e2463a; --holly:#e76f8f; --holly2:#f492a6; --lav:#a273ae; --rose:#e54d55; --daisy:#ffd8d2; --daisyC:#f3a832; --stone:#cda999; --stone2:#af8e7f; --butt:#4d573d; --metal:#a29296; --can:#5d7f5f; --cloth1:#e94e52; --cloth2:#f4cdc2; --cloth3:#677fb2; --cloth4:#f3ad48; --ribbon:#4d73b2; --ribbon2:#cd8e3a; --bunt1:#d94a3a; --bunt2:#f5a948; --bunt3:#5d7fae; --shadow:#3b3c27; --lamp:#ffe2a0; --gnome:#d94a3a; --smoke:#f0cbc4; --barn:#a46440; --barnD:#7a492f; --hfar:#afb299; --field1:#bfc077; --field2:#f0c052; --field3:#a7b562; --hedgeD:#658d43; --beet:#be344a; --corn:#98b259; --cornL:#b8bf6d; --tassel:#b8bf6d; --straw:#f3b55f; --potF:#ffd8d2; --onion:#ebbc8f; --gravel:#dcb092; --gravel2:#c49877; --curtain:#ea8d8f; --potT:#cd603d; --potT2:#b04f31; --cob:#b8bf6d; --tomato:#e4473b; --bfly1:#f39e33; --bfly2:#ffd8d2; --pumpL:#ff9b4f; --vein:#dcce98; --pfl:#f7a932; --blos1:#ffd8d2; --blos2:#ffc3c5; --blos3:#f9adb6; --daff:#ffcd8f; --daffC:#f3943a; --tul1:#ea434a; --tul2:#f36f8d; --tul3:#f78e3a; --tul4:#ffd8d2; --tul5:#ba63ba; --sprStem:#7b9846; --sprLeaf:#89a551; --snow:#ffd8d2; --snowS:#d7bfc5; --ice:#e8cfd2; --coal:#3b3032; --carrotN:#f07030; --lightA:0.3; --starA:0.18; --nightA:0; --sunA:1; --cloudA:0.9; --cloud:#ffd9cf; --cloudS:#d9a4b0; --sky1:#3a5c96; --sky2:#a39ccd; --sky3:#f6c3bb; --sky4:#fde3bf; --sunH:#ffb57a; --sunT:translate(380px, 470px); --haze:#ffb7a0; --hazeA:0.16; --dayA:0.6; --smokeA:1; --snowA:0; --leafA:1; --ffA:0.6; --bflyA:0.6; --autumnA:0; --springA:1; --pumpA:0; }
+.scene[data-season="spring"][data-time="day"] { --h1:#bde099; --h2:#a2d17e; --h3:#88c268; --hedge:#5ea54c; --hedge2:#4c9040; --grass1:#8fd06a; --grass2:#a4dd7c; --grass3:#6db64e; --path:#d8c9a6; --path2:#c4b48e; --soil:#7a5236; --soil2:#5f3f29; --wood:#a5774b; --wood2:#8a6039; --woodD:#6b4a2c; --post:#7a5634; --brick:#b4674a; --brick2:#9a553b; --mortar:#d9b9a0; --slate:#5e6b7d; --slate2:#4d5869; --render:#e7dcc7; --roof:#4f5560; --felt:#3d4148; --frame:#f2f0ea; --glass:#cfe8ef; --win:#5f7792; --door:#3f6b52; --door2:#7c3b31; --bark:#7a5638; --lf1:#bce78e; --lf2:#93d266; --lf3:#71b34e; --lf4:#579c40; --apple:#f7c6d6; --cab1:#9fcf83; --cab2:#7db862; --cab3:#5d9a4a; --carrotTop:#6fb24c; --carrot:#ee7a31; --pump1:#f08a2c; --pump2:#e0731e; --pump3:#c95f14; --pumpS:#5f7f2e; --marrow1:#5d9a3d; --marrow2:#a8d27a; --sunP:#f6c935; --sunC:#fff3b0; --stem:#6fae4a; --cane:#c8a36a; --bean:#e0473a; --holly:#e57aa8; --holly2:#f3a6c6; --lav:#9a7fd1; --rose:#e34f5d; --daisy:#ffffff; --daisyC:#f2c230; --stone:#c9c3b6; --stone2:#a8a194; --butt:#3d5c3f; --metal:#9aa7b1; --can:#4f8f6a; --cloth1:#e7505a; --cloth2:#f3f1ea; --cloth3:#5a8fd6; --cloth4:#f2c94c; --ribbon:#3d7fd6; --ribbon2:#c9a23a; --bunt1:#d64b3a; --bunt2:#f4c44c; --bunt3:#4f8fd0; --shadow:#2a3a22; --lamp:#e9dcc0; --gnome:#d64b3a; --smoke:#efefed; --barn:#9c6c42; --barnD:#6e4a2c; --hfar:#a8cfb6; --field1:#b9e08a; --field2:#efe05a; --field3:#9fd36e; --hedgeD:#58a046; --beet:#b8304f; --corn:#8fcf62; --cornL:#b2df7c; --tassel:#b2df7c; --straw:#f2d36b; --potF:#ffffff; --onion:#e9dca8; --gravel:#d9ccad; --gravel2:#bfae8a; --curtain:#e8a0a8; --potT:#c9673f; --potT2:#a9522f; --cob:#b2df7c; --tomato:#e2483c; --bfly1:#f2b632; --bfly2:#ffffff; --pumpL:#ffb256; --vein:#d9f2b4; --pfl:#f6c330; --blos1:#ffffff; --blos2:#ffe4ee; --blos3:#f9c9db; --daff:#fff1a8; --daffC:#f2a93a; --tul1:#e8434f; --tul2:#f27aa6; --tul3:#f6a23a; --tul4:#ffffff; --tul5:#b46be0; --sprStem:#6fae4a; --sprLeaf:#7fbe58; --snow:#ffffff; --snowS:#d3dfee; --ice:#e6f3ff; --coal:#2a2a30; --carrotN:#ef7b2e; --lightA:0; --starA:0; --nightA:0; --sunA:1; --cloudA:0.95; --cloud:#ffffff; --cloudS:#c9dced; --sky1:#56aee6; --sky2:#94d0f1; --sky3:#d9f0f4; --sky4:#f3f6dc; --sunH:#fff0b0; --sunT:translate(1500px, 230px); --haze:#ffffff; --hazeA:0.0; --dayA:1; --smokeA:0; --snowA:0; --leafA:1; --ffA:0.6; --bflyA:1; --autumnA:0; --springA:1; --pumpA:0; }
+.scene[data-season="spring"][data-time="dusk"] { --h1:#a48d5e; --h2:#8f8450; --h3:#7a7b44; --hedge:#596a34; --hedge2:#4b5d2e; --grass1:#808345; --grass2:#918b4e; --grass3:#657435; --path:#ba7f65; --path2:#aa7358; --soil:#6f3828; --soil2:#5a2d21; --wood:#914e34; --wood2:#7c402a; --woodD:#633323; --post:#6f3a27; --brick:#9d4533; --brick2:#893a2b; --mortar:#bb7662; --slate:#59474f; --slate2:#4c3c44; --render:#c68b77; --roof:#4d3a3f; --felt:#3f2e32; --frame:#ce978a; --glass:#b3928d; --win:#ffcf70; --door:#414738; --door2:#712a26; --bark:#6f3a29; --lf1:#a49158; --lf2:#838542; --lf3:#687235; --lf4:#54642e; --apple:#d27d80; --cab1:#8d8352; --cab2:#727540; --cab3:#586333; --carrotTop:#677134; --carrot:#cb5026; --pump1:#cd5a23; --pump2:#c04c1b; --pump3:#ae4016; --pumpS:#5a5324; --marrow1:#58632c; --marrow2:#94854d; --sunP:#d17f28; --sunC:#ffb45a; --stem:#676f33; --cane:#ad6845; --bean:#c0312a; --holly:#c45066; --holly2:#cf6a77; --lav:#89537d; --rose:#c2363e; --daisy:#d9a096; --daisyC:#ce7b25; --stone:#ae7c6e; --stone2:#94675c; --butt:#3f3e2d; --metal:#896b6b; --can:#4d5d45; --cloth1:#c6373c; --cloth2:#cf978a; --cloth3:#565d80; --cloth4:#ce7f34; --ribbon:#3f5380; --ribbon2:#ae682a; --bunt1:#b8342a; --bunt2:#d07c34; --bunt3:#4d5d7c; --shadow:#302a1d; --lamp:#ffd27a; --gnome:#b8342a; --smoke:#cc968c; --barn:#8a482f; --barnD:#663323; --hfar:#94836e; --field1:#a18d56; --field2:#cc8d3c; --field3:#8d8547; --hedgeD:#546731; --beet:#a02436; --corn:#808340; --cornL:#9c8c4e; --tassel:#9c8c4e; --straw:#ce8545; --potF:#d9a096; --onion:#c78b66; --gravel:#bb8169; --gravel2:#a66f56; --curtain:#c66766; --potT:#ae452d; --potT2:#943824; --cob:#9c8c4e; --tomato:#c2322c; --bfly1:#ce7426; --bfly2:#d9a096; --pumpL:#d9713a; --vein:#bb986d; --pfl:#d17c25; --blos1:#d9a096; --blos2:#d98f8d; --blos3:#d47f82; --daff:#d99766; --daffC:#ce6c2a; --tul1:#c62f36; --tul2:#ce5065; --tul3:#d1682a; --tul4:#d9a096; --tul5:#9d4785; --sprStem:#676f33; --sprLeaf:#73793b; --snow:#d9a096; --snowS:#b68c8d; --ice:#c59896; --coal:#302025; --carrotN:#cc5124; --lightA:0.75; --starA:0.35; --nightA:0; --sunA:1; --cloudA:0.85; --cloud:#f6a98d; --cloudS:#a3607a; --sky1:#252a5e; --sky2:#6a5596; --sky3:#e98f92; --sky4:#ffc58a; --sunH:#ff8a4a; --sunT:translate(1600px, 470px); --haze:#ff9a6a; --hazeA:0.2; --dayA:0.25; --smokeA:1; --snowA:0; --leafA:1; --ffA:0.6; --bflyA:0.25; --autumnA:0; --springA:1; --pumpA:0; }
+.scene[data-season="spring"][data-time="night"] { --h1:#464f5d; --h2:#3d4a50; --h3:#354646; --hedge:#283d39; --hedge2:#233634; --grass1:#374a47; --grass2:#3e4e50; --grass3:#2d423a; --path:#4e4863; --path2:#484158; --soil:#31232f; --soil2:#281d29; --wood:#3e2e39; --wood2:#362731; --woodD:#2c202b; --post:#31242e; --brick:#432939; --brick2:#3b2432; --mortar:#4e4360; --slate:#282b50; --slate2:#232547; --render:#534e72; --roof:#232443; --felt:#1e1e38; --frame:#565482; --glass:#4b5184; --win:#ffd27a; --door:#1f2b3c; --door2:#311c2d; --bark:#312430; --lf1:#455158; --lf2:#394b45; --lf3:#2e413a; --lf4:#263a34; --apple:#584779; --cab1:#3c4a53; --cab2:#324344; --cab3:#283939; --carrotTop:#2d4139; --carrot:#552f2d; --pump1:#56342b; --pump2:#512d24; --pump3:#492720; --pumpS:#28312c; --marrow1:#283933; --marrow2:#3f4b4f; --sunP:#57482f; --sunC:#ffd27a; --stem:#2d3f39; --cane:#493c47; --bean:#511f31; --holly:#522f64; --holly2:#563d71; --lav:#3b3177; --rose:#512241; --daisy:#5a598c; --daisyC:#56462d; --stone:#49466a; --stone2:#3f3b5b; --butt:#1e2634; --metal:#3b3d68; --can:#233647; --cloth1:#532240; --cloth2:#565482; --cloth3:#273679; --cloth4:#564839; --ribbon:#1e3179; --ribbon2:#493c31; --bunt1:#4d2131; --bunt2:#574639; --bunt3:#233676; --shadow:#181b26; --lamp:#ffd27a; --gnome:#4d2131; --smoke:#555483; --barn:#3b2b35; --barnD:#2d202b; --hfar:#3f4a6a; --field1:#444f56; --field2:#554f40; --field3:#3c4b49; --hedgeD:#263b37; --beet:#44183b; --corn:#374a44; --cornL:#424f50; --tassel:#424f50; --straw:#564b48; --potF:#5a598c; --onion:#534e64; --gravel:#4e4966; --gravel2:#463f56; --curtain:#533b64; --potT:#492934; --potT2:#3f232c; --cob:#424f50; --tomato:#512032; --bfly1:#56422e; --bfly2:#5a598c; --pumpL:#5a413e; --vein:#4e5569; --pfl:#57462d; --blos1:#5a598c; --blos2:#5a5084; --blos3:#58487b; --daff:#5a5464; --daffC:#563e31; --tul1:#531e3b; --tul2:#562f63; --tul3:#573c31; --tul4:#5a598c; --tul5:#432b7d; --sprStem:#2d3f39; --sprLeaf:#32443f; --snow:#5a598c; --snowS:#4c4f84; --ice:#52558c; --coal:#18162d; --carrotN:#55302c; --lightA:1; --starA:1; --nightA:1; --sunA:0; --cloudA:0.25; --cloud:#3a3060; --cloudS:#241c44; --sky1:#05030f; --sky2:#150e33; --sky3:#2a2457; --sky4:#6d4f8a; --sunH:#ffd27a; --sunT:translate(1580px, 900px); --haze:#2a1f4a; --hazeA:0.0; --dayA:0; --smokeA:1; --snowA:0; --leafA:1; --ffA:0.6; --bflyA:0; --autumnA:0; --springA:1; --pumpA:0; }
+.scene[data-season="summer"][data-time="dawn"] { --h1:#b0b279; --h2:#90a15f; --h3:#7a9250; --hedge:#4e6f3a; --hedge2:#436233; --grass1:#87a254; --grass2:#95ac5d; --grass3:#698b42; --path:#dbad8d; --path2:#c99d7b; --soil:#854f37; --soil2:#6c402c; --wood:#ac6c47; --wood2:#935a39; --woodD:#77492f; --post:#855235; --brick:#ba6046; --brick2:#a2523a; --mortar:#dca188; --slate:#6b636d; --slate2:#5b545e; --render:#e9bca7; --roof:#5d5257; --felt:#4d4244; --frame:#f3ccc2; --glass:#d3c6c5; --win:#f0c98a; --door:#4e634c; --door2:#863d33; --bark:#855238; --lf1:#98ae55; --lf2:#729444; --lf3:#5a7c3a; --lf4:#4a6933; --apple:#d9453a; --cab1:#a7b272; --cab2:#87a059; --cab3:#6a8846; --carrotTop:#7b9b48; --carrot:#ef6f33; --pump1:#f17c2f; --pump2:#e26924; --pump3:#cd591c; --pumpS:#6c7330; --marrow1:#6a883c; --marrow2:#afb46b; --sunP:#f7ad36; --sunC:#ffd27a; --stem:#67883d; --cane:#cc8f5f; --bean:#e2463a; --holly:#e76f8f; --holly2:#f492a6; --lav:#a273ae; --rose:#e54d55; --daisy:#ffd8d2; --daisyC:#f3a832; --stone:#cda999; --stone2:#af8e7f; --butt:#4d573d; --metal:#a29296; --can:#5d7f5f; --cloth1:#e94e52; --cloth2:#f4cdc2; --cloth3:#677fb2; --cloth4:#f3ad48; --ribbon:#4d73b2; --ribbon2:#cd8e3a; --bunt1:#d94a3a; --bunt2:#f5a948; --bunt3:#5d7fae; --shadow:#3b3c27; --lamp:#ffe2a0; --gnome:#d94a3a; --smoke:#f0cbc4; --barn:#a46440; --barnD:#7a492f; --hfar:#a7ab98; --field1:#bfb877; --field2:#dbb97b; --field3:#a4aa68; --hedgeD:#5d7c42; --beet:#be344a; --corn:#86a04a; --cornL:#aab25f; --tassel:#eab26b; --straw:#f3b55f; --potF:#ffd8d2; --onion:#ebbc8f; --gravel:#dcb092; --gravel2:#c49877; --curtain:#ea8d8f; --potT:#cd603d; --potT2:#b04f31; --cob:#f3b24e; --tomato:#e4473b; --bfly1:#f39e33; --bfly2:#ffd8d2; --pumpL:#ff9b4f; --vein:#bcbd7b; --pfl:#f7a932; --blos1:#ffd8d2; --blos2:#ffc3c5; --blos3:#f9adb6; --daff:#ffcd8f; --daffC:#f3943a; --tul1:#ea434a; --tul2:#f36f8d; --tul3:#f78e3a; --tul4:#ffd8d2; --tul5:#ba63ba; --sprStem:#7b9846; --sprLeaf:#89a551; --snow:#ffd8d2; --snowS:#d7bfc5; --ice:#e8cfd2; --coal:#3b3032; --carrotN:#f07030; --lightA:0.3; --starA:0.18; --nightA:0; --sunA:1; --cloudA:0.9; --cloud:#ffd9cf; --cloudS:#d9a4b0; --sky1:#2d4f8a; --sky2:#8f8cc2; --sky3:#f2b2a6; --sky4:#ffd9a2; --sunH:#ffb57a; --sunT:translate(380px, 470px); --haze:#ffb7a0; --hazeA:0.16; --dayA:0.6; --smokeA:1; --snowA:0; --leafA:1; --ffA:1; --bflyA:0.6; --autumnA:0; --springA:0; --pumpA:1; }
+.scene[data-season="summer"][data-time="day"] { --h1:#a9cf8c; --h2:#86b96b; --h3:#6ea657; --hedge:#3f7a3a; --hedge2:#336a31; --grass1:#7dbb5c; --grass2:#8cc768; --grass3:#5c9e45; --path:#d8c9a6; --path2:#c4b48e; --soil:#7a5236; --soil2:#5f3f29; --wood:#a5774b; --wood2:#8a6039; --woodD:#6b4a2c; --post:#7a5634; --brick:#b4674a; --brick2:#9a553b; --mortar:#d9b9a0; --slate:#5e6b7d; --slate2:#4d5869; --render:#e7dcc7; --roof:#4f5560; --felt:#3d4148; --frame:#f2f0ea; --glass:#cfe8ef; --win:#5f7792; --door:#3f6b52; --door2:#7c3b31; --bark:#7a5638; --lf1:#8fca5e; --lf2:#66a948; --lf3:#4c8a3a; --lf4:#3a7231; --apple:#d6453a; --cab1:#9fcf83; --cab2:#7db862; --cab3:#5d9a4a; --carrotTop:#6fb24c; --carrot:#ee7a31; --pump1:#f08a2c; --pump2:#e0731e; --pump3:#c95f14; --pumpS:#5f7f2e; --marrow1:#5d9a3d; --marrow2:#a8d27a; --sunP:#f6c935; --sunC:#fff3b0; --stem:#5a9a3e; --cane:#c8a36a; --bean:#e0473a; --holly:#e57aa8; --holly2:#f3a6c6; --lav:#9a7fd1; --rose:#e34f5d; --daisy:#ffffff; --daisyC:#f2c230; --stone:#c9c3b6; --stone2:#a8a194; --butt:#3d5c3f; --metal:#9aa7b1; --can:#4f8f6a; --cloth1:#e7505a; --cloth2:#f3f1ea; --cloth3:#5a8fd6; --cloth4:#f2c94c; --ribbon:#3d7fd6; --ribbon2:#c9a23a; --bunt1:#d64b3a; --bunt2:#f4c44c; --bunt3:#4f8fd0; --shadow:#2a3a22; --lamp:#e9dcc0; --gnome:#d64b3a; --smoke:#efefed; --barn:#9c6c42; --barnD:#6e4a2c; --hfar:#9fc6b4; --field1:#b9d68a; --field2:#d8d88f; --field3:#9cc576; --hedgeD:#4f8a45; --beet:#b8304f; --corn:#7cb84f; --cornL:#a3cf6a; --tassel:#e8cf7a; --straw:#f2d36b; --potF:#ffffff; --onion:#e9dca8; --gravel:#d9ccad; --gravel2:#bfae8a; --curtain:#e8a0a8; --potT:#c9673f; --potT2:#a9522f; --cob:#f2cf55; --tomato:#e2483c; --bfly1:#f2b632; --bfly2:#ffffff; --pumpL:#ffb256; --vein:#b6dd8f; --pfl:#f6c330; --blos1:#ffffff; --blos2:#ffe4ee; --blos3:#f9c9db; --daff:#fff1a8; --daffC:#f2a93a; --tul1:#e8434f; --tul2:#f27aa6; --tul3:#f6a23a; --tul4:#ffffff; --tul5:#b46be0; --sprStem:#6fae4a; --sprLeaf:#7fbe58; --snow:#ffffff; --snowS:#d3dfee; --ice:#e6f3ff; --coal:#2a2a30; --carrotN:#ef7b2e; --lightA:0; --starA:0; --nightA:0; --sunA:1; --cloudA:0.95; --cloud:#ffffff; --cloudS:#c9dced; --sky1:#3f97d6; --sky2:#78c0ec; --sky3:#c4e8f5; --sky4:#f2f2d8; --sunH:#fff0b0; --sunT:translate(1500px, 230px); --haze:#ffffff; --hazeA:0.0; --dayA:1; --smokeA:0; --snowA:0; --leafA:1; --ffA:1; --bflyA:1; --autumnA:0; --springA:0; --pumpA:1; }
+.scene[data-season="summer"][data-time="dusk"] { --h1:#948357; --h2:#797645; --h3:#666a3a; --hedge:#41502a; --hedge2:#374626; --grass1:#72773d; --grass2:#7e7e44; --grass3:#586630; --path:#ba7f65; --path2:#aa7358; --soil:#6f3828; --soil2:#5a2d21; --wood:#914e34; --wood2:#7c402a; --woodD:#633323; --post:#6f3a27; --brick:#9d4533; --brick2:#893a2b; --mortar:#bb7662; --slate:#59474f; --slate2:#4c3c44; --render:#c68b77; --roof:#4d3a3f; --felt:#3f2e32; --frame:#ce978a; --glass:#b3928d; --win:#ffcf70; --door:#414738; --door2:#712a26; --bark:#6f3a29; --lf1:#80803e; --lf2:#5f6c32; --lf3:#4b5a2a; --lf4:#3d4b26; --apple:#b8302a; --cab1:#8d8352; --cab2:#727540; --cab3:#586333; --carrotTop:#677134; --carrot:#cb5026; --pump1:#cd5a23; --pump2:#c04c1b; --pump3:#ae4016; --pumpS:#5a5324; --marrow1:#58632c; --marrow2:#94854d; --sunP:#d17f28; --sunC:#ffb45a; --stem:#56632d; --cane:#ad6845; --bean:#c0312a; --holly:#c45066; --holly2:#cf6a77; --lav:#89537d; --rose:#c2363e; --daisy:#d9a096; --daisyC:#ce7b25; --stone:#ae7c6e; --stone2:#94675c; --butt:#3f3e2d; --metal:#896b6b; --can:#4d5d45; --cloth1:#c6373c; --cloth2:#cf978a; --cloth3:#565d80; --cloth4:#ce7f34; --ribbon:#3f5380; --ribbon2:#ae682a; --bunt1:#b8342a; --bunt2:#d07c34; --bunt3:#4d5d7c; --shadow:#302a1d; --lamp:#ffd27a; --gnome:#b8342a; --smoke:#cc968c; --barn:#8a482f; --barnD:#663323; --hfar:#8d7d6d; --field1:#a18756; --field2:#ba8859; --field3:#8a7d4b; --hedgeD:#4d5a30; --beet:#a02436; --corn:#717536; --cornL:#908345; --tassel:#c6834d; --straw:#ce8545; --potF:#d9a096; --onion:#c78b66; --gravel:#bb8169; --gravel2:#a66f56; --curtain:#c66766; --potT:#ae452d; --potT2:#943824; --cob:#ce8339; --tomato:#c2322c; --bfly1:#ce7426; --bfly2:#d9a096; --pumpL:#d9713a; --vein:#9f8b59; --pfl:#d17c25; --blos1:#d9a096; --blos2:#d98f8d; --blos3:#d47f82; --daff:#d99766; --daffC:#ce6c2a; --tul1:#c62f36; --tul2:#ce5065; --tul3:#d1682a; --tul4:#d9a096; --tul5:#9d4785; --sprStem:#676f33; --sprLeaf:#73793b; --snow:#d9a096; --snowS:#b68c8d; --ice:#c59896; --coal:#302025; --carrotN:#cc5124; --lightA:0.75; --starA:0.35; --nightA:0; --sunA:1; --cloudA:0.85; --cloud:#f6a98d; --cloudS:#a3607a; --sky1:#1f2456; --sky2:#5d4a8a; --sky3:#df7f7c; --sky4:#ffb66a; --sunH:#ff8a4a; --sunT:translate(1600px, 470px); --haze:#ff9a6a; --hazeA:0.2; --dayA:0.25; --smokeA:1; --snowA:0; --leafA:1; --ffA:1; --bflyA:0.25; --autumnA:0; --springA:0; --pumpA:1; }
+.scene[data-season="summer"][data-time="night"] { --h1:#3f4a57; --h2:#354348; --h3:#2d3d3f; --hedge:#1f2f31; --hedge2:#1b2a2d; --grass1:#324341; --grass2:#364746; --grass3:#283a36; --path:#4e4863; --path2:#484158; --soil:#31232f; --soil2:#281d29; --wood:#3e2e39; --wood2:#362731; --woodD:#2c202b; --post:#31242e; --brick:#432939; --brick2:#3b2432; --mortar:#4e4360; --slate:#282b50; --slate2:#232547; --render:#534e72; --roof:#232443; --felt:#1e1e38; --frame:#565482; --glass:#4b5184; --win:#ffd27a; --door:#1f2b3c; --door2:#311c2d; --bark:#312430; --lf1:#374842; --lf2:#2b3e38; --lf3:#233431; --lf4:#1d2d2d; --apple:#4d1f31; --cab1:#3c4a53; --cab2:#324344; --cab3:#283939; --carrotTop:#2d4139; --carrot:#552f2d; --pump1:#56342b; --pump2:#512d24; --pump3:#492720; --pumpS:#28312c; --marrow1:#283933; --marrow2:#3f4b4f; --sunP:#57482f; --sunC:#ffd27a; --stem:#273933; --cane:#493c47; --bean:#511f31; --holly:#522f64; --holly2:#563d71; --lav:#3b3177; --rose:#512241; --daisy:#5a598c; --daisyC:#56462d; --stone:#49466a; --stone2:#3f3b5b; --butt:#1e2634; --metal:#3b3d68; --can:#233647; --cloth1:#532240; --cloth2:#565482; --cloth3:#273679; --cloth4:#564839; --ribbon:#1e3179; --ribbon2:#493c31; --bunt1:#4d2131; --bunt2:#574639; --bunt3:#233676; --shadow:#181b26; --lamp:#ffd27a; --gnome:#4d2131; --smoke:#555483; --barn:#3b2b35; --barnD:#2d202b; --hfar:#3c4769; --field1:#444c56; --field2:#4e4c58; --field3:#3b474d; --hedgeD:#233436; --beet:#44183b; --corn:#31433b; --cornL:#3e4a47; --tassel:#534a4f; --straw:#564b48; --potF:#5a598c; --onion:#534e64; --gravel:#4e4966; --gravel2:#463f56; --curtain:#533b64; --potT:#492934; --potT2:#3f232c; --cob:#564a3e; --tomato:#512032; --bfly1:#56422e; --bfly2:#5a598c; --pumpL:#5a413e; --vein:#434e58; --pfl:#57462d; --blos1:#5a598c; --blos2:#5a5084; --blos3:#58487b; --daff:#5a5464; --daffC:#563e31; --tul1:#531e3b; --tul2:#562f63; --tul3:#573c31; --tul4:#5a598c; --tul5:#432b7d; --sprStem:#2d3f39; --sprLeaf:#32443f; --snow:#5a598c; --snowS:#4c4f84; --ice:#52558c; --coal:#18162d; --carrotN:#55302c; --lightA:1; --starA:1; --nightA:1; --sunA:0; --cloudA:0.25; --cloud:#3a3060; --cloudS:#241c44; --sky1:#05030f; --sky2:#150e33; --sky3:#2a2457; --sky4:#6d4f8a; --sunH:#ffd27a; --sunT:translate(1580px, 900px); --haze:#2a1f4a; --hazeA:0.0; --dayA:0; --smokeA:1; --snowA:0; --leafA:1; --ffA:1; --bflyA:0; --autumnA:0; --springA:0; --pumpA:1; }
+.scene[data-season="autumn"][data-time="dawn"] { --h1:#d19d60; --h2:#c08e53; --h3:#ad7d46; --hedge:#956231; --hedge2:#7b4d29; --grass1:#b09f5d; --grass2:#c0aa6a; --grass3:#94884b; --path:#dbad8d; --path2:#c99d7b; --soil:#854f37; --soil2:#6c402c; --wood:#ac6c47; --wood2:#935a39; --woodD:#77492f; --post:#855235; --brick:#ba6046; --brick2:#a2523a; --mortar:#dca188; --slate:#6b636d; --slate2:#5b545e; --render:#e9bca7; --roof:#5d5257; --felt:#4d4244; --frame:#f3ccc2; --glass:#d3c6c5; --win:#f0c98a; --door:#4e634c; --door2:#863d33; --bark:#855238; --lf1:#f59e3b; --lf2:#e4702f; --lf3:#c0522e; --lf4:#8c3e29; --apple:#d9453a; --cab1:#afb276; --cab2:#8da05c; --cab3:#6f8748; --carrotTop:#7b9b48; --carrot:#ef6f33; --pump1:#f17c2f; --pump2:#e26924; --pump3:#cd591c; --pumpS:#6c7330; --marrow1:#6a883c; --marrow2:#afb46b; --sunP:#f7ad36; --sunC:#ffd27a; --stem:#947c47; --cane:#cc8f5f; --bean:#e2463a; --holly:#e76f8f; --holly2:#f492a6; --lav:#a273ae; --rose:#e54d55; --daisy:#ffd8d2; --daisyC:#f3a832; --stone:#cda999; --stone2:#af8e7f; --butt:#4d573d; --metal:#a29296; --can:#5d7f5f; --cloth1:#e94e52; --cloth2:#f4cdc2; --cloth3:#677fb2; --cloth4:#f3ad48; --ribbon:#4d73b2; --ribbon2:#cd8e3a; --bunt1:#d94a3a; --bunt2:#f5a948; --bunt3:#5d7fae; --shadow:#3b3c27; --lamp:#ffe2a0; --gnome:#d94a3a; --smoke:#f0cbc4; --barn:#a46440; --barnD:#7a492f; --hfar:#bd9d79; --field1:#df9648; --field2:#cd7d3b; --field3:#b09a59; --hedgeD:#86562e; --beet:#be344a; --corn:#cd9453; --cornL:#dca76c; --tassel:#e3ae78; --straw:#f3b55f; --potF:#ffd8d2; --onion:#ebbc8f; --gravel:#dcb092; --gravel2:#c49877; --curtain:#ea8d8f; --potT:#cd603d; --potT2:#b04f31; --cob:#f3aa46; --tomato:#e4473b; --bfly1:#e27c2d; --bfly2:#ffd8d2; --pumpL:#ff9b4f; --vein:#f7b879; --pfl:#f7a932; --blos1:#ffd8d2; --blos2:#ffc3c5; --blos3:#f9adb6; --daff:#ffcd8f; --daffC:#f3943a; --tul1:#ea434a; --tul2:#f36f8d; --tul3:#f78e3a; --tul4:#ffd8d2; --tul5:#ba63ba; --sprStem:#7b9846; --sprLeaf:#89a551; --snow:#ffd8d2; --snowS:#d7bfc5; --ice:#e8cfd2; --coal:#3b3032; --carrotN:#f07030; --lightA:0.3; --starA:0.18; --nightA:0; --sunA:1; --cloudA:0.9; --cloud:#ffd9cf; --cloudS:#d9a4b0; --sky1:#33508a; --sky2:#a08cba; --sky3:#f3b29a; --sky4:#ffd08a; --sunH:#ffb57a; --sunT:translate(380px, 470px); --haze:#ffb7a0; --hazeA:0.16; --dayA:0.6; --smokeA:1; --snowA:0; --leafA:1; --ffA:0.5; --bflyA:0.24; --autumnA:1; --springA:0; --pumpA:1; }
+.scene[data-season="autumn"][data-time="day"] { --h1:#cdb46c; --h2:#bba15b; --h3:#a68c4a; --hedge:#8c6a2f; --hedge2:#6f4f25; --grass1:#a9b768; --grass2:#bac579; --grass3:#8b9a50; --path:#d8c9a6; --path2:#c4b48e; --soil:#7a5236; --soil2:#5f3f29; --wood:#a5774b; --wood2:#8a6039; --woodD:#6b4a2c; --post:#7a5634; --brick:#b4674a; --brick2:#9a553b; --mortar:#d9b9a0; --slate:#5e6b7d; --slate2:#4d5869; --render:#e7dcc7; --roof:#4f5560; --felt:#3d4148; --frame:#f2f0ea; --glass:#cfe8ef; --win:#5f7792; --door:#3f6b52; --door2:#7c3b31; --bark:#7a5638; --lf1:#f4b63c; --lf2:#e27c2c; --lf3:#bb562b; --lf4:#823c25; --apple:#d6453a; --cab1:#a8cf88; --cab2:#83b866; --cab3:#62984c; --carrotTop:#6fb24c; --carrot:#ee7a31; --pump1:#f08a2c; --pump2:#e0731e; --pump3:#c95f14; --pumpS:#5f7f2e; --marrow1:#5d9a3d; --marrow2:#a8d27a; --sunP:#f6c935; --sunC:#fff3b0; --stem:#8b8a4b; --cane:#c8a36a; --bean:#e0473a; --holly:#e57aa8; --holly2:#f3a6c6; --lav:#9a7fd1; --rose:#e34f5d; --daisy:#ffffff; --daisyC:#f2c230; --stone:#c9c3b6; --stone2:#a8a194; --butt:#3d5c3f; --metal:#9aa7b1; --can:#4f8f6a; --cloth1:#e7505a; --cloth2:#f3f1ea; --cloth3:#5a8fd6; --cloth4:#f2c94c; --ribbon:#3d7fd6; --ribbon2:#c9a23a; --bunt1:#d64b3a; --bunt2:#f4c44c; --bunt3:#4f8fd0; --shadow:#2a3a22; --lamp:#e9dcc0; --gnome:#d64b3a; --smoke:#efefed; --barn:#9c6c42; --barnD:#6e4a2c; --hfar:#b7b48c; --field1:#dcab4c; --field2:#c98c3c; --field3:#a9b062; --hedgeD:#7c5a2b; --beet:#b8304f; --corn:#c9a95b; --cornL:#d9c17b; --tassel:#e1ca8b; --straw:#f2d36b; --potF:#ffffff; --onion:#e9dca8; --gravel:#d9ccad; --gravel2:#bfae8a; --curtain:#e8a0a8; --potT:#c9673f; --potT2:#a9522f; --cob:#f2c54a; --tomato:#e2483c; --bfly1:#e08a2a; --bfly2:#ffffff; --pumpL:#ffb256; --vein:#f6d68c; --pfl:#f6c330; --blos1:#ffffff; --blos2:#ffe4ee; --blos3:#f9c9db; --daff:#fff1a8; --daffC:#f2a93a; --tul1:#e8434f; --tul2:#f27aa6; --tul3:#f6a23a; --tul4:#ffffff; --tul5:#b46be0; --sprStem:#6fae4a; --sprLeaf:#7fbe58; --snow:#ffffff; --snowS:#d3dfee; --ice:#e6f3ff; --coal:#2a2a30; --carrotN:#ef7b2e; --lightA:0; --starA:0; --nightA:0; --sunA:1; --cloudA:0.95; --cloud:#ffffff; --cloudS:#c9dced; --sky1:#5a9bd3; --sky2:#98c5e8; --sky3:#d9e9ef; --sky4:#f6e8cc; --sunH:#fff0b0; --sunT:translate(1500px, 230px); --haze:#ffe0b0; --hazeA:0.0; --dayA:1; --smokeA:0; --snowA:0; --leafA:1; --ffA:0.5; --bflyA:0.4; --autumnA:1; --springA:0; --pumpA:1; }
+.scene[data-season="autumn"][data-time="dusk"] { --h1:#b17346; --h2:#a3673c; --h3:#925b33; --hedge:#7e4624; --hedge2:#67361f; --grass1:#947444; --grass2:#a27d4d; --grass3:#7d6336; --path:#ba7f65; --path2:#aa7358; --soil:#6f3828; --soil2:#5a2d21; --wood:#914e34; --wood2:#7c402a; --woodD:#633323; --post:#6f3a27; --brick:#9d4533; --brick2:#893a2b; --mortar:#bb7662; --slate:#59474f; --slate2:#4c3c44; --render:#c68b77; --roof:#4d3a3f; --felt:#3f2e32; --frame:#ce978a; --glass:#b3928d; --win:#ffcf70; --door:#414738; --door2:#712a26; --bark:#6f3a29; --lf1:#d0742c; --lf2:#c25123; --lf3:#a33a22; --lf4:#762b1f; --apple:#b8302a; --cab1:#948355; --cab2:#767542; --cab3:#5c6234; --carrotTop:#677134; --carrot:#cb5026; --pump1:#cd5a23; --pump2:#c04c1b; --pump3:#ae4016; --pumpS:#5a5324; --marrow1:#58632c; --marrow2:#94854d; --sunP:#d17f28; --sunC:#ffb45a; --stem:#7d5a34; --cane:#ad6845; --bean:#c0312a; --holly:#c45066; --holly2:#cf6a77; --lav:#89537d; --rose:#c2363e; --daisy:#d9a096; --daisyC:#ce7b25; --stone:#ae7c6e; --stone2:#94675c; --butt:#3f3e2d; --metal:#896b6b; --can:#4d5d45; --cloth1:#c6373c; --cloth2:#cf978a; --cloth3:#565d80; --cloth4:#ce7f34; --ribbon:#3f5380; --ribbon2:#ae682a; --bunt1:#b8342a; --bunt2:#d07c34; --bunt3:#4d5d7c; --shadow:#302a1d; --lamp:#ffd27a; --gnome:#b8342a; --smoke:#cc968c; --barn:#8a482f; --barnD:#663323; --hfar:#a07357; --field1:#bd6d34; --field2:#ae5b2c; --field3:#947040; --hedgeD:#713d22; --beet:#a02436; --corn:#ae6c3c; --cornL:#bb7a4e; --tassel:#c18057; --straw:#ce8545; --potF:#d9a096; --onion:#c78b66; --gravel:#bb8169; --gravel2:#a66f56; --curtain:#c66766; --potT:#ae452d; --potT2:#943824; --cob:#ce7d33; --tomato:#c2322c; --bfly1:#c05a22; --bfly2:#d9a096; --pumpL:#d9713a; --vein:#d18757; --pfl:#d17c25; --blos1:#d9a096; --blos2:#d98f8d; --blos3:#d47f82; --daff:#d99766; --daffC:#ce6c2a; --tul1:#c62f36; --tul2:#ce5065; --tul3:#d1682a; --tul4:#d9a096; --tul5:#9d4785; --sprStem:#676f33; --sprLeaf:#73793b; --snow:#d9a096; --snowS:#b68c8d; --ice:#c59896; --coal:#302025; --carrotN:#cc5124; --lightA:0.75; --starA:0.35; --nightA:0; --sunA:1; --cloudA:0.85; --cloud:#f6a98d; --cloudS:#a3607a; --sky1:#221f52; --sky2:#6a3f80; --sky3:#e0706a; --sky4:#ffa652; --sunH:#ff8a4a; --sunT:translate(1600px, 470px); --haze:#ff9a6a; --hazeA:0.2; --dayA:0.25; --smokeA:1; --snowA:0; --leafA:1; --ffA:0.5; --bflyA:0.1; --autumnA:1; --springA:0; --pumpA:1; }
+.scene[data-season="autumn"][data-time="night"] { --h1:#4b4148; --h2:#453b40; --h3:#3f3539; --hedge:#362a2c; --hedge2:#2d2228; --grass1:#3f4246; --grass2:#45474e; --grass3:#36393b; --path:#4e4863; --path2:#484158; --soil:#31232f; --soil2:#281d29; --wood:#3e2e39; --wood2:#362731; --woodD:#2c202b; --post:#31242e; --brick:#432939; --brick2:#3b2432; --mortar:#4e4360; --slate:#282b50; --slate2:#232547; --render:#534e72; --roof:#232443; --felt:#1e1e38; --frame:#565482; --glass:#4b5184; --win:#ffd27a; --door:#1f2b3c; --door2:#311c2d; --bark:#312430; --lf1:#574232; --lf2:#51302b; --lf3:#45242a; --lf4:#331c28; --apple:#4d1f31; --cab1:#3f4a55; --cab2:#344345; --cab3:#293939; --carrotTop:#2d4139; --carrot:#552f2d; --pump1:#56342b; --pump2:#512d24; --pump3:#492720; --pumpS:#28312c; --marrow1:#283933; --marrow2:#3f4b4f; --sunP:#57482f; --sunC:#ffd27a; --stem:#363439; --cane:#493c47; --bean:#511f31; --holly:#522f64; --holly2:#563d71; --lav:#3b3177; --rose:#512241; --daisy:#5a598c; --daisyC:#56462d; --stone:#49466a; --stone2:#3f3b5b; --butt:#1e2634; --metal:#3b3d68; --can:#233647; --cloth1:#532240; --cloth2:#565482; --cloth3:#273679; --cloth4:#564839; --ribbon:#1e3179; --ribbon2:#493c31; --bunt1:#4d2131; --bunt2:#574639; --bunt3:#233676; --shadow:#181b26; --lamp:#ffd27a; --gnome:#4d2131; --smoke:#555483; --barn:#3b2b35; --barnD:#2d202b; --hfar:#444157; --field1:#4f3f39; --field2:#493532; --field3:#3f4044; --hedgeD:#31252a; --beet:#44183b; --corn:#493e40; --cornL:#4e454f; --tassel:#514856; --straw:#564b48; --potF:#5a598c; --onion:#534e64; --gravel:#4e4966; --gravel2:#463f56; --curtain:#533b64; --potT:#492934; --potT2:#3f232c; --cob:#564739; --tomato:#512032; --bfly1:#51342a; --bfly2:#5a598c; --pumpL:#5a413e; --vein:#574c57; --pfl:#57462d; --blos1:#5a598c; --blos2:#5a5084; --blos3:#58487b; --daff:#5a5464; --daffC:#563e31; --tul1:#531e3b; --tul2:#562f63; --tul3:#573c31; --tul4:#5a598c; --tul5:#432b7d; --sprStem:#2d3f39; --sprLeaf:#32443f; --snow:#5a598c; --snowS:#4c4f84; --ice:#52558c; --coal:#18162d; --carrotN:#55302c; --lightA:1; --starA:1; --nightA:1; --sunA:0; --cloudA:0.25; --cloud:#3a3060; --cloudS:#241c44; --sky1:#05030f; --sky2:#150e33; --sky3:#2a2457; --sky4:#6d4f8a; --sunH:#ffd27a; --sunT:translate(1580px, 900px); --haze:#2a1f4a; --hazeA:0.0; --dayA:0; --smokeA:1; --snowA:0; --leafA:1; --ffA:0.5; --bflyA:0.0; --autumnA:1; --springA:0; --pumpA:1; }
+.scene[data-season="winter"][data-time="dawn"] { --h1:#e8caca; --h2:#dcc2c5; --h3:#d0b8bd; --hedge:#6c6f5f; --hedge2:#616756; --grass1:#eccccc; --grass2:#ffd8d2; --grass3:#baab99; --path:#e2c4c3; --path2:#cdb4b6; --soil:#854f37; --soil2:#6c402c; --wood:#ac6c47; --wood2:#935a39; --woodD:#77492f; --post:#855235; --brick:#ba6046; --brick2:#a2523a; --mortar:#dca188; --slate:#6b636d; --slate2:#5b545e; --render:#e9bca7; --roof:#5d5257; --felt:#4d4244; --frame:#f3ccc2; --glass:#d3c6c5; --win:#f0c98a; --door:#4e634c; --door2:#863d33; --bark:#855238; --lf1:#f5d2cf; --lf2:#a59e8d; --lf3:#797e6b; --lf4:#636955; --apple:#d9453a; --cab1:#e8cbc0; --cab2:#aea694; --cab3:#868a76; --carrotTop:#93937e; --carrot:#ef6f33; --pump1:#f17c2f; --pump2:#e26924; --pump3:#cd591c; --pumpS:#6c7330; --marrow1:#6a883c; --marrow2:#afb46b; --sunP:#eacbca; --sunC:#ffd27a; --stem:#837e60; --cane:#cc8f5f; --bean:#c5343b; --holly:#eacbca; --holly2:#ffd8d2; --lav:#b9a5af; --rose:#c5343b; --daisy:#ffd8d2; --daisyC:#ffd8d2; --stone:#cda999; --stone2:#af8e7f; --butt:#4d573d; --metal:#a29296; --can:#5d7f5f; --cloth1:#e94e52; --cloth2:#f4cdc2; --cloth3:#677fb2; --cloth4:#f3ad48; --ribbon:#4d73b2; --ribbon2:#cd8e3a; --bunt1:#d94a3a; --bunt2:#f5a948; --bunt3:#5d7fae; --shadow:#5c5870; --lamp:#ffe2a0; --gnome:#d94a3a; --smoke:#f0cbc4; --barn:#a46440; --barnD:#7a492f; --hfar:#c4afb6; --field1:#f3d0ce; --field2:#e4c7c8; --field3:#d7bdc1; --hedgeD:#676a5b; --beet:#a23444; --corn:#be8e5f; --cornL:#cf9f73; --tassel:#dbad88; --straw:#f3b55f; --potF:#ffd8d2; --onion:#ebbc8f; --gravel:#d7bcbe; --gravel2:#b9a5ab; --curtain:#ea8d8f; --potT:#cd603d; --potT2:#b04f31; --cob:#e4b78d; --tomato:#bc3c34; --bfly1:#f39e33; --bfly2:#ffd8d2; --pumpL:#ff9b4f; --vein:#e2c7bb; --pfl:#eacbca; --blos1:#ffd8d2; --blos2:#ffc3c5; --blos3:#f9adb6; --daff:#ffcd8f; --daffC:#f3943a; --tul1:#ea434a; --tul2:#f36f8d; --tul3:#f78e3a; --tul4:#ffd8d2; --tul5:#ba63ba; --sprStem:#7b9846; --sprLeaf:#89a551; --snow:#ffd8d2; --snowS:#d7bfc5; --ice:#e8cfd2; --coal:#3b3032; --carrotN:#f07030; --lightA:0.3; --starA:0.18; --nightA:0; --sunA:1; --cloudA:0.9; --cloud:#f6dfe0; --cloudS:#c9a9bb; --sky1:#374c84; --sky2:#9a9ac6; --sky3:#efc0bf; --sky4:#fae0cb; --sunH:#ffb57a; --sunT:translate(380px, 470px); --haze:#ffb7a0; --hazeA:0.16; --dayA:0.6; --smokeA:1; --snowA:1; --leafA:0; --ffA:0; --bflyA:0; --autumnA:0; --springA:0; --pumpA:1; }
+.scene[data-season="winter"][data-time="day"] { --h1:#e6edf5; --h2:#d9e3ee; --h3:#ccd7e4; --hedge:#5f7a6a; --hedge2:#53705f; --grass1:#eaf0f7; --grass2:#ffffff; --grass3:#b4c6b6; --path:#dfe5ec; --path2:#c9d1db; --soil:#7a5236; --soil2:#5f3f29; --wood:#a5774b; --wood2:#8a6039; --woodD:#6b4a2c; --post:#7a5634; --brick:#b4674a; --brick2:#9a553b; --mortar:#d9b9a0; --slate:#5e6b7d; --slate2:#4d5869; --render:#e7dcc7; --roof:#4f5560; --felt:#3d4148; --frame:#f2f0ea; --glass:#cfe8ef; --win:#5f7792; --door:#3f6b52; --door2:#7c3b31; --bark:#7a5638; --lf1:#f4f7fb; --lf2:#9db6a6; --lf3:#6d8d7a; --lf4:#55725e; --apple:#d6453a; --cab1:#e6eee8; --cab2:#a7c0af; --cab3:#7c9c88; --carrotTop:#8aa892; --carrot:#ee7a31; --pump1:#f08a2c; --pump2:#e0731e; --pump3:#c95f14; --pumpS:#5f7f2e; --marrow1:#5d9a3d; --marrow2:#a8d27a; --sunP:#e8eef5; --sunC:#fffbea; --stem:#788d6c; --cane:#c8a36a; --bean:#c0303c; --holly:#e8eef5; --holly2:#ffffff; --lav:#b3bed2; --rose:#c0303c; --daisy:#ffffff; --daisyC:#ffffff; --stone:#c9c3b6; --stone2:#a8a194; --butt:#3d5c3f; --metal:#9aa7b1; --can:#4f8f6a; --cloth1:#e7505a; --cloth2:#f3f1ea; --cloth3:#5a8fd6; --cloth4:#f2c94c; --ribbon:#3d7fd6; --ribbon2:#c9a23a; --bunt1:#d64b3a; --bunt2:#f4c44c; --bunt3:#4f8fd0; --shadow:#4e5d80; --lamp:#e9dcc0; --gnome:#d64b3a; --smoke:#efefed; --barn:#9c6c42; --barnD:#6e4a2c; --hfar:#bfcbdb; --field1:#f2f5fa; --field2:#e2e9f2; --field3:#d3dde9; --hedgeD:#5a7465; --beet:#9a3048; --corn:#b8a26a; --cornL:#cbb784; --tassel:#d8c89f; --straw:#f2d36b; --potF:#ffffff; --onion:#e9dca8; --gravel:#d3dbe5; --gravel2:#b3bfcd; --curtain:#e8a0a8; --potT:#c9673f; --potT2:#a9522f; --cob:#e2d5a6; --tomato:#b63a33; --bfly1:#f2b632; --bfly2:#ffffff; --pumpL:#ffb256; --vein:#dfe9e2; --pfl:#e8eef5; --blos1:#ffffff; --blos2:#ffe4ee; --blos3:#f9c9db; --daff:#fff1a8; --daffC:#f2a93a; --tul1:#e8434f; --tul2:#f27aa6; --tul3:#f6a23a; --tul4:#ffffff; --tul5:#b46be0; --sprStem:#6fae4a; --sprLeaf:#7fbe58; --snow:#ffffff; --snowS:#d3dfee; --ice:#e6f3ff; --coal:#2a2a30; --carrotN:#ef7b2e; --lightA:0; --starA:0; --nightA:0; --sunA:1; --cloudA:1; --cloud:#ffffff; --cloudS:#c6d4e5; --sky1:#7aa4cf; --sky2:#a6c4e1; --sky3:#d4e3f0; --sky4:#edf3f8; --sunH:#fff4d8; --sunT:translate(1500px, 230px); --haze:#ffffff; --hazeA:0.0; --dayA:1; --smokeA:1; --snowA:1; --leafA:0; --ffA:0; --bflyA:0; --autumnA:0; --springA:0; --pumpA:1; }
+.scene[data-season="winter"][data-time="dusk"] { --h1:#c59590; --h2:#bb8f8d; --h3:#b08887; --hedge:#5a5045; --hedge2:#504a3f; --grass1:#c89792; --grass2:#d9a096; --grass3:#9d7d6e; --path:#bf908c; --path2:#ae8482; --soil:#6f3828; --soil2:#5a2d21; --wood:#914e34; --wood2:#7c402a; --woodD:#633323; --post:#6f3a27; --brick:#9d4533; --brick2:#893a2b; --mortar:#bb7662; --slate:#59474f; --slate2:#4c3c44; --render:#c68b77; --roof:#4d3a3f; --felt:#3f2e32; --frame:#ce978a; --glass:#b3928d; --win:#ffcf70; --door:#414738; --door2:#712a26; --bark:#6f3a29; --lf1:#d09b94; --lf2:#8b7465; --lf3:#655b4d; --lf4:#524b3e; --apple:#b8302a; --cab1:#c59589; --cab2:#937a6a; --cab3:#716455; --carrotTop:#7c6b5a; --carrot:#cb5026; --pump1:#cd5a23; --pump2:#c04c1b; --pump3:#ae4016; --pumpS:#5a5324; --marrow1:#58632c; --marrow2:#94854d; --sunP:#c69590; --sunC:#ffb45a; --stem:#6e5b46; --cane:#ad6845; --bean:#a7242c; --holly:#c69590; --holly2:#d9a096; --lav:#9c797d; --rose:#a7242c; --daisy:#d9a096; --daisyC:#d9a096; --stone:#ae7c6e; --stone2:#94675c; --butt:#3f3e2d; --metal:#896b6b; --can:#4d5d45; --cloth1:#c6373c; --cloth2:#cf978a; --cloth3:#565d80; --cloth4:#ce7f34; --ribbon:#3f5380; --ribbon2:#ae682a; --bunt1:#b8342a; --bunt2:#d07c34; --bunt3:#4d5d7c; --shadow:#4c3f51; --lamp:#ffd27a; --gnome:#b8342a; --smoke:#cc968c; --barn:#8a482f; --barnD:#663323; --hfar:#a68082; --field1:#ce9a93; --field2:#c2928f; --field3:#b68b8a; --hedgeD:#564c42; --beet:#892432; --corn:#a06845; --cornL:#af7453; --tassel:#ba7f62; --straw:#ce8545; --potF:#d9a096; --onion:#c78b66; --gravel:#b68a88; --gravel2:#9c797b; --curtain:#c66766; --potT:#ae452d; --potT2:#943824; --cob:#c28665; --tomato:#9f2a27; --bfly1:#ce7426; --bfly2:#d9a096; --pumpL:#d9713a; --vein:#bf9286; --pfl:#c69590; --blos1:#d9a096; --blos2:#d98f8d; --blos3:#d47f82; --daff:#d99766; --daffC:#ce6c2a; --tul1:#c62f36; --tul2:#ce5065; --tul3:#d1682a; --tul4:#d9a096; --tul5:#9d4785; --sprStem:#676f33; --sprLeaf:#73793b; --snow:#d9a096; --snowS:#b68c8d; --ice:#c59896; --coal:#302025; --carrotN:#cc5124; --lightA:0.75; --starA:0.35; --nightA:0; --sunA:1; --cloudA:0.85; --cloud:#e9a8a0; --cloudS:#9a6684; --sky1:#1d2451; --sky2:#544e8c; --sky3:#c789a0; --sky4:#efb389; --sunH:#ff8a4a; --sunT:translate(1600px, 470px); --haze:#ff9a6a; --hazeA:0.2; --dayA:0.25; --smokeA:1; --snowA:1; --leafA:0; --ffA:0; --bflyA:0; --autumnA:0; --springA:0; --pumpA:1; }
+.scene[data-season="winter"][data-time="night"] { --h1:#525387; --h2:#4e5084; --h3:#4a4c7f; --hedge:#282f47; --hedge2:#252c42; --grass1:#545488; --grass2:#5a598c; --grass3:#43476a; --path:#505183; --path2:#494a7b; --soil:#31232f; --soil2:#281d29; --wood:#3e2e39; --wood2:#362731; --woodD:#2c202b; --post:#31242e; --brick:#432939; --brick2:#3b2432; --mortar:#4e4360; --slate:#282b50; --slate2:#232547; --render:#534e72; --roof:#232443; --felt:#1e1e38; --frame:#565482; --glass:#4b5184; --win:#ffd27a; --door:#1f2b3c; --door2:#311c2d; --bark:#312430; --lf1:#57568a; --lf2:#3c4263; --lf3:#2d354f; --lf4:#252d42; --apple:#4d1f31; --cab1:#525381; --cab2:#3f4567; --cab3:#313a55; --carrotTop:#363e5a; --carrot:#552f2d; --pump1:#56342b; --pump2:#512d24; --pump3:#492720; --pumpS:#28312c; --marrow1:#283933; --marrow2:#3f4b4f; --sunP:#535387; --sunC:#ffd27a; --stem:#303548; --cane:#493c47; --bean:#471832; --holly:#535387; --holly2:#5a598c; --lav:#434477; --rose:#471832; --daisy:#5a598c; --daisyC:#5a598c; --stone:#49466a; --stone2:#3f3b5b; --butt:#1e2634; --metal:#3b3d68; --can:#233647; --cloth1:#532240; --cloth2:#565482; --cloth3:#273679; --cloth4:#564839; --ribbon:#1e3179; --ribbon2:#493c31; --bunt1:#4d2131; --bunt2:#574639; --bunt3:#233676; --shadow:#232651; --lamp:#ffd27a; --gnome:#4d2131; --smoke:#555483; --barn:#3b2b35; --barnD:#2d202b; --hfar:#46487b; --field1:#565689; --field2:#515286; --field3:#4c4e82; --hedgeD:#272d45; --beet:#3b1838; --corn:#443c47; --cornL:#4a4253; --tassel:#4e4860; --straw:#564b48; --potF:#5a598c; --onion:#534e64; --gravel:#4c4d80; --gravel2:#434575; --curtain:#533b64; --potT:#492934; --potT2:#3f232c; --cob:#514c63; --tomato:#431b2e; --bfly1:#56422e; --bfly2:#5a598c; --pumpL:#5a413e; --vein:#50527e; --pfl:#535387; --blos1:#5a598c; --blos2:#5a5084; --blos3:#58487b; --daff:#5a5464; --daffC:#563e31; --tul1:#531e3b; --tul2:#562f63; --tul3:#573c31; --tul4:#5a598c; --tul5:#432b7d; --sprStem:#2d3f39; --sprLeaf:#32443f; --snow:#5a598c; --snowS:#4c4f84; --ice:#52558c; --coal:#18162d; --carrotN:#55302c; --lightA:1; --starA:1; --nightA:1; --sunA:0; --cloudA:0.3; --cloud:#3a3060; --cloudS:#241c44; --sky1:#05030f; --sky2:#150e33; --sky3:#2a2457; --sky4:#6d4f8a; --sunH:#ffd27a; --sunT:translate(1580px, 900px); --haze:#2a1f4a; --hazeA:0.0; --dayA:0; --smokeA:1; --snowA:1; --leafA:0; --ffA:0; --bflyA:0; --autumnA:0; --springA:0; --pumpA:1; }
+.scene .gsvg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.scene .gsvg * { transition: opacity 2s ease; }
+.scene.swap .gsvg *, .scene.swap .gsvg [style*="--sunT"] { transition: none !important; }
+.snap { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 100%; z-index: 0; pointer-events: none; will-change: opacity; }
+.scene .gsvg [style*="--sunT"] { transition: transform 5s ease, opacity 2.5s ease; }
+.gsvg .sw, .gsvg .sws { transform-box: fill-box; transform-origin: 50% 100%; animation: sway calc(var(--d, 4s) / var(--windS, 1)) ease-in-out var(--dl, 0s) infinite alternate; }
+@keyframes sway { from { transform: rotate(calc(var(--a, 3) * var(--wind, 1) * -.6deg)); } to { transform: rotate(calc(var(--a, 3) * var(--wind, 1) * 1deg)); } }
+.gsvg .lsw { transform-box: fill-box; transform-origin: 50% 0; --a: 5; animation: sway 2.6s ease-in-out infinite alternate; }
+.gsvg .flut { transform-box: fill-box; transform-origin: 50% 0; animation: flut calc(1.7s / var(--windS, 1)) ease-in-out var(--dl, 0s) infinite alternate; }
+@keyframes flut { from { transform: skewX(-6deg) rotate(-4deg); } to { transform: skewX(7deg) rotate(5deg); } }
+.gsvg .drift { animation: gdrift 240s linear var(--dl, 0s) infinite; }
+@keyframes gdrift { from { transform: translateX(-1500px); } to { transform: translateX(1900px); } }
+.gsvg .blow { animation: blow calc(var(--d, 14s) / var(--windS, 1)) linear var(--dl, 0s) infinite; }
+@keyframes blow { 0% { transform: translate(-80px, 0) rotate(0); } 35% { transform: translate(700px, -70px) rotate(250deg); } 70% { transform: translate(1400px, 10px) rotate(520deg); } 100% { transform: translate(2050px, -40px) rotate(760deg); } }
+.gsvg .ff { animation: ff 6s ease-in-out var(--dl, 0s) infinite; }
+@keyframes ff { 0%, 100% { transform: translate(0, 0); opacity: .15; } 50% { transform: translate(34px, -26px); opacity: 1; } }
+.gsvg .tw { animation: tw 2.6s ease-in-out var(--dl, 0s) infinite alternate; } @keyframes tw { to { opacity: .2; } }
+.gsvg .shoot { animation: shoot 11s linear infinite; opacity: 0; }
+@keyframes shoot { 0%, 86% { transform: translate(1500px, 80px); opacity: 0; } 88% { opacity: 1; } 94% { transform: translate(1100px, 240px); opacity: 0; } 100% { transform: translate(1100px, 240px); opacity: 0; } }
+.gsvg .bird { animation: bird 60s linear var(--dl, 0s) infinite; } @keyframes bird { from { transform: translateX(-500px); } to { transform: translateX(2200px); } }
+.gsvg .wing { transform-box: fill-box; transform-origin: 50% 100%; animation: wing .5s ease-in-out var(--dl, 0s) infinite alternate; } @keyframes wing { to { transform: scaleY(.3); } }
+.gsvg .bfly { animation: bfly 16s ease-in-out var(--dl, 0s) infinite; } @keyframes bfly { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(80px, -60px); } 50% { transform: translate(160px, -10px); } 75% { transform: translate(60px, -90px); } }
+.gsvg .flap { transform-box: fill-box; transform-origin: 50% 50%; animation: flap .25s ease-in-out var(--dl, 0s) infinite alternate; } @keyframes flap { to { transform: scaleX(.25); } }
+
+
+/* performance: the garden only animates when someone can see it */
+.scene { contain: strict; }
+.scene.paused *, .scene.paused *::before, .scene.paused *::after { animation-play-state: paused !important; }
+/* standby: after a while without input the launcher fades away and only the garden shows */
+.app, .proto, .toasts { transition: opacity .6s ease, visibility 0s linear 0s; }
+body.standby .app, body.standby .proto, body.standby .toasts, body.standby .menu, body.standby .tt { opacity: 0; visibility: hidden; transition: opacity 1.2s ease, visibility 0s linear 1.2s; }
+body.peek .app, body.peek .toasts { opacity: 0; visibility: hidden; transition: opacity .6s ease, visibility 0s linear .6s; }
+.standby-ui { position: fixed; left: max(28px, env(safe-area-inset-left, 0px)); bottom: max(24px, env(safe-area-inset-bottom, 0px)); z-index: 5; display: flex; flex-direction: column; gap: 4px;
+  opacity: 0; visibility: hidden; transition: opacity 1.2s ease .6s, visibility 0s linear 1.8s; pointer-events: none; text-shadow: 0 2px 12px rgba(0,0,0,.5); }
+body.standby .standby-ui { opacity: 1; visibility: visible; transition: opacity 1.2s ease .8s, visibility 0s; }
+.standby-ui .clk { font-family: var(--f-display); font-weight: 600; font-size: clamp(48px, 7vw, 96px); line-height: 1; font-variant-numeric: tabular-nums; }
+.standby-ui .hint { font-weight: 700; font-size: 14px; color: var(--ink-soft); }
+body.standby { cursor: none; }
+
+textarea { width: 100%; padding: 10px 14px; border-radius: 13px; border: 1px solid var(--glass-edge); background: rgba(0,0,0,.28); color: inherit; resize: vertical; }
+textarea:focus { border-color: var(--cheese); outline: none; }
+.fps { position: fixed; z-index: 98; left: 50%; top: 74px; translate: -50% 0; padding: 4px 10px; border-radius: 10px; background: rgba(0,0,0,.55); font: 600 12.5px var(--f-mono); pointer-events: none; }
+.logbox .w { color: #ffd59a; } .logbox .i { color: rgba(255,255,255,.8); } .logbox .t { color: rgba(255,255,255,.45); }
+.envrow { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: start; padding: 9px 4px; border-bottom: 1px solid rgba(255,255,255,.08); }
+.envrow:last-child { border-bottom: 0; }
+.envrow input { width: 20px; height: 20px; accent-color: var(--cheese); margin-top: 2px; cursor: pointer; }
+.envrow b { font-family: var(--f-mono); font-size: 12.5px; } .envrow span { display: block; font-size: 13px; color: var(--ink-soft); }
+
+.scene:not(.shed) .house-shed, .scene.shed .house-farm { display: none; }
+.gsvg .smoke { transform-box: fill-box; transform-origin: 50% 50%; animation: smoke 8s cubic-bezier(.3,.6,.5,1) var(--dl, 0s) infinite; opacity: 0; }
+@keyframes smoke { 0% { transform: translate(0, 0) scale(.35); opacity: 0; } 12% { opacity: .8; } 45% { transform: translate(16px, -70px) scale(1.1); opacity: .55; } 100% { transform: translate(90px, -170px) scale(2.6); opacity: 0; } }
+
+.scene::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(rgba(0,0,0,.3), transparent 14%), radial-gradient(ellipse at 55% 45%, transparent 55%, rgba(0,0,0,.38)); }
+.gsvg .fall { animation: fall var(--d, 12s) linear var(--dl, 0s) infinite; }
+@keyframes fall { from { transform: translate(0, -40px); } 50% { transform: translate(var(--sx, 20px), 540px); } to { transform: translate(0, 1140px); } }
+.scene:not([data-season="spring"]) .petalfall *, .scene:not([data-weather="snow"]) .snowfall *, .scene:not([data-weather="rain"]):not([data-weather="storm"]) .rainfall *, .scene:not([data-weather="windy"]):not([data-weather="storm"]) .gusts *, .scene:not([data-weather="storm"]) .flash, .scene:not([data-weather="storm"]) .bolt, .scene:not([data-weather="storm"]) .skyflash, .scene:not([data-season="autumn"]) .leaffall *, .scene[data-season="winter"] .bfly, .scene[data-season="winter"] .ff, .scene[data-season="winter"] .flap { animation: none !important; }
+.scene { --wxSkyA:0; --wxCloudA:0; --wxDimA:0; --rainA:0; --stormA:0; --snowFallA:0; --windA:0; --wind:1; --windS:1; }
+.scene[data-weather="clear"] { --wxSkyA:0; --wxCloudA:0; --wxDimA:0; --rainA:0; --stormA:0; --snowFallA:0; --windA:0; }
+.scene[data-weather="cloudy"] { --wxSkyA:0.45; --wxCloudA:0.85; --wxDimA:0.12; --rainA:0; --stormA:0; --snowFallA:0; --windA:0; }
+.scene[data-weather="rain"] { --wxSkyA:0.6; --wxCloudA:1; --wxDimA:0.22; --rainA:0.75; --stormA:0; --snowFallA:0; --windA:0; }
+.scene[data-weather="storm"] { --wxSkyA:0.75; --wxCloudA:1; --wxDimA:0.34; --rainA:1; --stormA:1; --snowFallA:0; --windA:0.4; }
+.scene[data-weather="snow"] { --wxSkyA:0.5; --wxCloudA:0.9; --wxDimA:0.08; --rainA:0; --stormA:0; --snowFallA:1; --windA:0; }
+.scene[data-weather="windy"] { --wxSkyA:0.18; --wxCloudA:0.65; --wxDimA:0.04; --rainA:0; --stormA:0; --snowFallA:0; --windA:1; }
+.scene[data-time="dawn"] { --wxSky:#8c86a0; --wxCloud:#a29db3; --wxCloudS:#7e7891; --wxDim:#2a2438; }
+.scene[data-weather="storm"][data-time="dawn"] { --wxSky:#565466; --wxCloud:#636171; --wxCloudS:#4e4b5d; --wxDim:#1d1b2a; }
+.scene[data-weather="snow"][data-time="dawn"] { --wxSky:#b4b0c1; --wxCloud:#c3bfce; --wxCloudS:#aba7b8; --wxDim:#2a2438; }
+.scene[data-time="day"] { --wxSky:#98a2ae; --wxCloud:#a9b3bf; --wxCloudS:#848f9c; --wxDim:#26303c; }
+.scene[data-weather="storm"][data-time="day"] { --wxSky:#5d646e; --wxCloud:#676e78; --wxCloudS:#525964; --wxDim:#1b222c; }
+.scene[data-weather="snow"][data-time="day"] { --wxSky:#bcc3ca; --wxCloud:#c7ced5; --wxCloudS:#afb6bf; --wxDim:#26303c; }
+.scene[data-time="dusk"] { --wxSky:#5f5875; --wxCloud:#77708c; --wxCloudS:#575069; --wxDim:#1e1830; }
+.scene[data-weather="storm"][data-time="dusk"] { --wxSky:#3c394d; --wxCloud:#4a475a; --wxCloudS:#383446; --wxDim:#161425; }
+.scene[data-weather="snow"][data-time="dusk"] { --wxSky:#9792a5; --wxCloud:#a7a2b4; --wxCloudS:#928d9e; --wxDim:#1e1830; }
+.scene[data-time="night"] { --wxSky:#15131f; --wxCloud:#2b2939; --wxCloudS:#1d1b29; --wxDim:#06050c; }
+.scene[data-weather="storm"][data-time="night"] { --wxSky:#11111b; --wxCloud:#1e1e2a; --wxCloudS:#161621; --wxDim:#090910; }
+.scene[data-weather="snow"][data-time="night"] { --wxSky:#67666d; --wxCloud:#75747e; --wxCloudS:#6c6b74; --wxDim:#06050c; }
+.scene[data-weather="windy"] { --wind: 2.4; --windS: 1.7; } .scene[data-weather="storm"] { --wind: 2; --windS: 1.5; } .scene[data-weather="rain"] { --wind: 1.3; --windS: 1.2; } .scene[data-weather="snow"] { --wind: 1.1; }
+.scene[data-weather="rain"], .scene[data-weather="storm"], .scene[data-weather="snow"] { --bflyA: 0 !important; --ffA: 0 !important; --dayA: 0 !important; }
+.gsvg .raindrop { animation: raindrop calc(var(--d, .8s) * 1.35) linear var(--dl, 0s) infinite; }   /* about a third slower */
+@keyframes raindrop { from { transform: translate(30px, -80px); } to { transform: translate(-60px, 1160px); } }
+.gsvg .wdrift { animation: gdrift calc(260s / var(--windS, 1)) linear var(--dl, 0s) infinite; }
+.gsvg .gustline { animation: gustline var(--d, 3s) linear var(--dl, 0s) infinite; opacity: 0; }
+@keyframes gustline { 0% { transform: translateX(-420px) scaleX(.6); opacity: 0; } 20% { opacity: .55; } 70% { opacity: .4; } 100% { transform: translateX(2300px) scaleX(1.2); opacity: 0; } }
+.gsvg .bolt { animation: bolt var(--d, 13s) linear var(--dl, 0s) infinite; opacity: 0; }
+.gsvg .skyflash { animation: skyflash var(--d, 13s) linear var(--dl, 0s) infinite; opacity: 0; }
+.gsvg .flash { animation: flash var(--d, 13s) linear var(--dl, 0s) infinite; opacity: 0; }
+/* a real strike: a quick flicker of 2-3 return strokes within half a second, then the glow fades */
+@keyframes bolt { 0%, 40%, 41.8%, 100% { opacity: 0; } 40.15% { opacity: 1; } 40.5% { opacity: .1; } 40.75% { opacity: .95; } 41.1% { opacity: .2; } 41.35% { opacity: .7; } }
+@keyframes skyflash { 0%, 40%, 43%, 100% { opacity: 0; } 40.15% { opacity: .9; } 40.5% { opacity: .3; } 40.75% { opacity: .85; } 41.4% { opacity: .5; } 42% { opacity: .2; } }
+@keyframes flash { 0%, 40%, 42%, 100% { opacity: 0; } 40.15% { opacity: .22; } 40.5% { opacity: .05; } 40.75% { opacity: .18; } 41.3% { opacity: .06; } }
+
+.scene::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 120%, transparent 40%, rgba(0,0,0,.25)); pointer-events: none; }
+
+/* ---------- app frame ---------- */
+.app { position: relative; z-index: 1; height: 100%; display: grid; grid-template-rows: 68px 1fr; container: app / inline-size; font-size: clamp(13.5px, 11.5px + .3cqi, 16.5px); }
+/* prototype: the launcher as a window you can drag to resize (bottom-right corner) */
+body.framed .app { position: fixed; left: 50%; top: 50%; translate: -50% -50%; width: min(1200px, calc(100vw - 40px)); height: min(750px, calc(100vh - 90px));
+  min-width: 960px; min-height: 600px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); resize: both; overflow: hidden; border-radius: 14px;
+  border: 1px solid var(--glass-edge); box-shadow: 0 30px 80px rgba(0,0,0,.55); background: rgba(0,0,0,.12); }
+body.framed .app::after { content: ""; position: absolute; right: 3px; bottom: 3px; width: 16px; height: 16px; pointer-events: none; opacity: .7;
+  background: linear-gradient(135deg, transparent 45%, #fff 45% 52%, transparent 52% 64%, #fff 64% 71%, transparent 71%); }
+.app.maxed { border-radius: 0; }
+.topbar { display: flex; align-items: center; gap: 10px; padding: 0 0 0 max(12px, env(safe-area-inset-left, 0px));
+  background: var(--bar); backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  border-bottom: 1px solid var(--glass-edge); user-select: none; min-width: 0; }
+.drag { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 100%; cursor: grab; }
+.drag:active { cursor: grabbing; }
+.page-title { font-family: var(--f-display); font-size: clamp(16px, 12px + .6cqi, 21px); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.page-title small { font-family: var(--f-body); font-size: 13px; color: var(--ink-faint); font-weight: 600; margin-left: 8px; }
+.icon-btn { width: 40px; height: 40px; border-radius: 13px; border: 1px solid var(--glass-edge); background: var(--glass);
+  display: grid; place-items: center; transition: transform .12s, background .2s; flex: none; position: relative; }
+.icon-btn:hover:not(:disabled) { background: rgba(255,255,255,.14); }
+.icon-btn:active:not(:disabled) { transform: scale(.9); }
+.icon-btn svg { width: 20px; height: 20px; }
+.logo-wrap { display: flex; align-items: center; height: 100%; padding: 4px 6px; flex: none; }
+.logo-wrap svg { height: 60px; width: auto; filter: drop-shadow(0 3px 4px rgba(0,0,0,.35)); }
+.winctl { display: flex; height: 100%; align-self: stretch; margin-left: 2px; }
+.winctl button { width: 46px; border: 0; background: transparent; display: grid; place-items: center; transition: background .15s; }
+.winctl button:hover { background: rgba(255,255,255,.12); } .winctl button.close:hover { background: #c4352a; }
+.winctl svg { width: 14px; height: 14px; }
+.profile-btn { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px 0 5px; border-radius: 14px;
+  border: 1px solid var(--glass-edge); background: var(--glass); transition: transform .12s, background .2s; max-width: 210px; flex: none; }
+.profile-btn:hover:not(:disabled) { background: rgba(255,255,255,.14); } .profile-btn:active:not(:disabled) { transform: scale(.96); }
+.profile-btn .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+.avatar { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; font-family: var(--f-display); font-weight: 700;
+  background: linear-gradient(145deg, #b59a82, #7b6450); box-shadow: inset 0 2px 0 rgba(255,255,255,.3), inset 0 -3px 0 rgba(0,0,0,.2); flex: none; }
+
+.body { display: grid; grid-template-columns: var(--rail-w, 236px) 1fr; min-height: 0; transition: grid-template-columns .28s cubic-bezier(.2,.8,.2,1); }
+.app.collapsed .body { --rail-w: 76px; }
+.rail { background: var(--rail); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-right: 1px solid var(--glass-edge);
+  display: flex; flex-direction: column; padding: 14px 12px; gap: 6px; min-height: 0; position: relative; overflow: visible; }
+.nav { display: flex; flex-direction: column; gap: 6px; }
+.nav a { display: flex; align-items: center; gap: 14px; padding: 11px 14px; border-radius: 15px; text-decoration: none; color: var(--ink);
+  font-family: var(--f-display); font-size: 16.5px; font-weight: 500; transition: background .18s, transform .12s; white-space: nowrap; overflow: hidden; position: relative; }
+.nav a svg { width: 22px; height: 22px; flex: none; }
+.nav a:hover { background: rgba(255,255,255,.1); } .nav a:active { transform: scale(.97); }
+.nav a.on { background: linear-gradient(180deg, rgba(244,198,78,.32), rgba(244,198,78,.16)); box-shadow: inset 0 0 0 1px rgba(244,198,78,.5); }
+.nav a .lbl { transition: opacity .2s; }
+.app.collapsed .nav a .lbl, .app.collapsed .rail .hide-c { opacity: 0; pointer-events: none; }
+.nav a .lock { margin-left: auto; opacity: .75; width: 16px; height: 16px; }
+.rail .spacer { flex: 1; }
+.version { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 13px; border: 1px solid var(--glass-edge);
+  background: var(--glass); font-family: var(--f-mono); font-size: 13px; transition: background .2s, transform .12s; white-space: nowrap; overflow: hidden; width: 100%; }
+.version:hover { background: rgba(255,255,255,.12); } .version:active { transform: scale(.97); }
+.version .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--cheese); box-shadow: 0 0 0 3px rgba(244,198,78,.25); flex: none; animation: pulse 1.8s ease-in-out infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(244,198,78,0); } }
+.app.collapsed .version { justify-content: center; padding: 8px 2px; font-size: 11.5px; overflow: visible; position: relative; gap: 0; }
+.app.collapsed .version .dot { position: absolute; top: -4px; right: -4px; width: 11px; height: 11px; border: 2px solid rgba(0,0,0,.35); }
+@container app (max-width: 620px) { .version { justify-content: center; padding: 8px 2px !important; font-size: 11px !important; overflow: visible; position: relative; gap: 0; } .version .dot { position: absolute; top: -4px; right: -4px; } }
+.brand { display: flex; align-items: center; gap: 11px; width: 100%; padding: 8px 6px; border: 0; background: transparent; border-radius: 14px; text-align: left; transition: background .2s, transform .12s; min-width: 0; }
+.brand:hover { background: rgba(255,255,255,.08); } .brand:active { transform: scale(.98); }
+.brand svg { width: 50px; height: 50px; flex: none; filter: drop-shadow(0 3px 5px rgba(0,0,0,.4)); }
+.brand .bt { display: flex; flex-direction: column; min-width: 0; line-height: 1.12; }
+.brand b { font-family: var(--f-display); font-weight: 600; font-size: 14px; }
+.brand .rc { font-family: var(--f-display); font-weight: 700; font-size: 12px; letter-spacing: 2.4px; color: var(--cheese); margin-top: 2px; }
+.brand .by { font-size: 11px; letter-spacing: 1px; color: var(--ink-soft); margin-top: 3px; font-weight: 700; }
+.app.collapsed .brand { justify-content: center; padding: 6px 0; } .app.collapsed .brand .bt { display: none; } .app.collapsed .brand svg { width: 44px; height: 44px; }
+@container app (max-width: 620px) { .brand { justify-content: center; padding: 6px 0; } .brand .bt { display: none; } .brand svg { width: 40px; height: 40px; } }
+.running-pill { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 13px; background: rgba(108,199,106,.22);
+  border: 1px solid rgba(108,199,106,.5); font-weight: 700; font-size: 13px; white-space: nowrap; overflow: hidden; }
+.running-pill .led { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); flex: none; animation: pulse 1.4s infinite; }
+
+/* ---------- content ---------- */
+.main { min-height: 0; min-width: 0; overflow-y: auto; scroll-behavior: smooth; overscroll-behavior: contain; padding: clamp(16px, 2.2cqi, 30px) max(16px, env(safe-area-inset-right, 0px)) 150px max(16px, clamp(16px, 2.4cqi, 32px)); }
+.main::-webkit-scrollbar, .scroll::-webkit-scrollbar { width: 10px; }
+.main::-webkit-scrollbar-thumb, .scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,.28); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
+.main::-webkit-scrollbar-thumb:hover { background-color: rgba(244,198,78,.6); }
+.main, .scroll { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.3) transparent; }
+.page { display: none; max-width: min(1400px, 100%); margin: 0 auto; flex-direction: column; gap: 18px; }
+.page.on { display: flex; }
+.page.on > * { animation: cardin .34s cubic-bezier(.2,.8,.2,1) both; }
+.page.on > *:nth-child(2) { animation-delay: .03s; } .page.on > *:nth-child(3) { animation-delay: .06s; } .page.on > *:nth-child(n+4) { animation-delay: .09s; }
+@keyframes cardin { from { transform: translateY(10px); } }
+@keyframes pagein { from { opacity: 0; transform: translateY(8px); } }
+@keyframes pagein { from { opacity: .0; transform: translateY(10px) scale(.995); } }
+.card { padding: clamp(16px, 1.9cqi, 26px) !important; background: var(--glass); backdrop-filter: blur(8px) saturate(1.1); -webkit-backdrop-filter: blur(8px) saturate(1.1); text-shadow: 0 1px 3px rgba(0,0,0,.55), 0 0 8px rgba(0,0,0,.25);
+  border: 1px solid var(--glass-edge); border-radius: 24px; padding: 22px; box-shadow: 0 10px 30px rgba(0,0,0,.18); min-width: 0; }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.grid2 { display: grid; grid-template-columns: 1.35fr 1fr; gap: 18px; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+/* clay buttons */
+.btn { --c: #8a7461; --cd: #5e4b3b; border: 0; border-radius: 16px; padding: 11px 20px; font-family: var(--f-display); font-weight: 600; font-size: 15.5px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c) 100%, #fff 18%), var(--c)); color: #fff;
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.35), inset 0 -3px 0 rgba(0,0,0,.18), 0 5px 0 var(--cd), 0 9px 16px rgba(0,0,0,.25);
+  transition: transform .08s, box-shadow .08s, filter .2s; display: inline-flex; align-items: center; gap: 9px; white-space: nowrap; text-shadow: 0 1px 1px rgba(0,0,0,.35); }
+.btn:hover:not(:disabled) { filter: brightness(1.08) saturate(1.05); }
+.btn:active:not(:disabled) { transform: translateY(4px); box-shadow: inset 0 2px 0 rgba(255,255,255,.3), inset 0 -2px 0 rgba(0,0,0,.18), 0 1px 0 var(--cd), 0 3px 8px rgba(0,0,0,.25); }
+.btn:disabled { filter: grayscale(.85) brightness(.75); opacity: .65; }
+.btn svg { width: 18px; height: 18px; }
+.btn.cheese { --c: #e9b73d; --cd: #a77b1c; } .btn.carrot { --c: var(--carrot); --cd: var(--carrot-deep); }
+.btn.leaf { --c: #55a250; --cd: #34702f; } .btn.danger { --c: #d0493a; --cd: #8e2a1f; }
+.btn.ghost { background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px var(--glass-edge); text-shadow: none; }
+.btn.ghost:active:not(:disabled) { transform: translateY(2px); box-shadow: inset 0 0 0 1px var(--glass-edge); }
+.btn.sm { padding: 7px 13px; font-size: 14px; border-radius: 12px; }
+.btn.play { --c: var(--carrot); --cd: var(--carrot-deep); font-size: clamp(22px, 14px + 1.4cqi, 32px); padding: .62em 1.5em; border-radius: .85em; letter-spacing: .5px; }
+.btn.play svg { width: 1em; height: 1em; }
+.btn.play.running { --c: #4c9a49; --cd: #2d6a2a; }
+
+/* chips and status */
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px; font-size: 13px; font-weight: 700; background: rgba(255,255,255,.12); white-space: nowrap; }
+.chip.ok { background: rgba(108,199,106,.25); box-shadow: inset 0 0 0 1px rgba(108,199,106,.55); }
+.chip.warn { background: rgba(240,166,58,.25); box-shadow: inset 0 0 0 1px rgba(240,166,58,.6); }
+.chip.bad { background: rgba(224,85,63,.28); box-shadow: inset 0 0 0 1px rgba(224,85,63,.65); }
+.chip.info { background: rgba(244,198,78,.22); box-shadow: inset 0 0 0 1px rgba(244,198,78,.55); }
+.health { display: flex; flex-direction: column; gap: 4px; }
+.health-row { display: grid; grid-template-columns: 34px 1fr auto; gap: 12px; align-items: center; padding: 11px 10px; border-radius: 14px; }
+.health-row:hover { background: rgba(255,255,255,.06); }
+.health-row .ic { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; background: rgba(255,255,255,.1); }
+.health-row .ic svg { width: 19px; height: 19px; }
+.health-row b { font-family: var(--f-display); font-weight: 600; font-size: 15.5px; display: block; }
+.health-row span.sub { font-size: 13px; color: var(--ink-soft); }
+
+.hero { display: grid; grid-template-columns: 1fr auto; gap: 22px; align-items: center; padding: clamp(20px, 2.6cqi, 36px); position: relative; overflow: hidden; }
+.hero .big-logo svg { width: clamp(100px, 13cqi, 180px); height: auto; filter: drop-shadow(0 8px 10px rgba(0,0,0,.35)); animation: bob 5s ease-in-out infinite; }
+@keyframes bob { 50% { transform: translateY(-6px) rotate(-1.5deg); } }
+.stats { display: flex; gap: 26px; flex-wrap: wrap; margin-top: 16px; }
+.stat .k { font-size: 12px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--ink-faint); font-weight: 800; }
+.stat .v { font-family: var(--f-display); font-size: clamp(16px, 12px + .6cqi, 21px); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* drop zone */
+.drop { border: 3px dashed rgba(255,255,255,.35); border-radius: 24px; padding: 34px 20px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px;
+  transition: border-color .2s, background .2s, transform .2s; background: rgba(255,255,255,.04); }
+.drop:hover, .drop.over { border-color: var(--cheese); background: rgba(244,198,78,.1); }
+.drop.over { transform: scale(1.01); }
+.drop .disc { width: 74px; height: 74px; border-radius: 50%; background: radial-gradient(circle, #1a1a1a 0 12%, #c9d4dc 13% 16%, #8fa2b0 17%, #dfe7ee 45%, #9db0be 70%, #e9eef2 100%);
+  box-shadow: 0 6px 0 rgba(0,0,0,.25), inset 0 0 0 3px rgba(255,255,255,.4); animation: spin 8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.checks { display: flex; flex-direction: column; gap: 9px; margin-top: 6px; }
+.check { display: flex; gap: 11px; align-items: center; font-weight: 600; }
+.check .st { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.12); flex: none; font-size: 13px; }
+.check.ok .st { background: var(--ok); } .check.bad .st { background: var(--danger); }
+.check.run .st { border: 3px solid rgba(255,255,255,.25); border-top-color: var(--cheese); animation: spin .8s linear infinite; background: none; }
+.bar { height: 16px; border-radius: 10px; background: rgba(0,0,0,.3); overflow: hidden; box-shadow: inset 0 2px 3px rgba(0,0,0,.35); }
+.bar > i { display: block; height: 100%; width: 0; border-radius: 10px; background: linear-gradient(180deg, #ffd977, var(--cheese) 50%, var(--cheese-deep));
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.4); transition: width .2s linear; position: relative; }
+.bar > i::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(-45deg, transparent 0 10px, rgba(255,255,255,.18) 10px 20px); animation: stripes 1s linear infinite; border-radius: inherit; }
+@keyframes stripes { to { background-position: 28px 0; } }
+.alert { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 16px; background: rgba(224,85,63,.22); box-shadow: inset 0 0 0 1px rgba(224,85,63,.55); }
+.alert.ok { background: rgba(108,199,106,.2); box-shadow: inset 0 0 0 1px rgba(108,199,106,.5); }
+.alert svg { width: 22px; height: 22px; flex: none; margin-top: 1px; }
+.alert > div > b:first-child { font-family: var(--f-display); font-weight: 600; font-size: 16px; display: block; margin-bottom: 2px; }
+.alert .muted b { color: var(--ink); }
+.ready { display: flex; gap: 16px; align-items: center; padding: 16px 18px; border-radius: 20px; background: linear-gradient(135deg, rgba(244,198,78,.18), rgba(244,198,78,.06)); box-shadow: inset 0 0 0 1px rgba(244,198,78,.45); }
+.ready .avatar { width: 54px; height: 54px; border-radius: 17px; font-size: 25px; }
+.ready .nm { font-family: var(--f-display); font-weight: 600; font-size: 20px; }
+.ready p { font-size: 14px; color: var(--ink-soft); margin-top: 2px; }
+
+/* tabs + settings rows */
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; padding: 6px; border-radius: 18px; background: rgba(0,0,0,.18); }
+.tab { border: 0; background: transparent; padding: 9px 16px; border-radius: 13px; font-family: var(--f-display); font-weight: 500; font-size: 15px; transition: background .15s, transform .1s; }
+.tab:hover { background: rgba(255,255,255,.1); } .tab:active { transform: scale(.95); }
+.tab.on { background: linear-gradient(180deg, rgba(244,198,78,.45), rgba(244,198,78,.25)); box-shadow: inset 0 0 0 1px rgba(244,198,78,.6); }
+.setlist { display: flex; flex-direction: column; }
+.set { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 300px); gap: 18px; align-items: center; padding: 14px 6px; border-bottom: 1px solid rgba(255,255,255,.09); }
+.set:last-child { border-bottom: 0; }
+.set .lab b { font-weight: 700; font-size: 15.5px; display: block; }
+.set .lab span { font-size: 13px; color: var(--ink-soft); }
+.set .ctl { display: flex; justify-content: flex-end; align-items: center; gap: 10px; min-width: 0; }
+.set.locked { opacity: .5; }
+select, input[type="text"] { width: 100%; padding: 10px 14px; border-radius: 13px; border: 1px solid var(--glass-edge); background: rgba(0,0,0,.28);
+  font-weight: 600; transition: border-color .2s, background .2s; }
+select:hover:not(:disabled), input[type="text"]:hover:not(:disabled) { border-color: rgba(244,198,78,.6); }
+select option { background: #241a12; color: #fff; }
+input[type="text"]:focus { border-color: var(--cheese); outline: none; background: rgba(0,0,0,.38); }
+input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 10px; border-radius: 10px; background: rgba(0,0,0,.35); box-shadow: inset 0 2px 3px rgba(0,0,0,.35); cursor: pointer; }
+input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ffe8a0, var(--cheese) 60%, var(--cheese-deep)); box-shadow: 0 3px 0 rgba(0,0,0,.3); }
+input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border: 0; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ffe8a0, var(--cheese) 60%, var(--cheese-deep)); box-shadow: 0 3px 0 rgba(0,0,0,.3); }
+input[type="range"]:disabled { cursor: not-allowed; }
+.rv { font-family: var(--f-mono); font-size: 13px; min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
+.switch { position: relative; width: 58px; height: 32px; flex: none; }
+.switch input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: inherit; }
+.switch i { position: absolute; inset: 0; border-radius: 20px; background: rgba(0,0,0,.35); box-shadow: inset 0 2px 4px rgba(0,0,0,.4); transition: background .2s; }
+.switch i::after { content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, #ddd 60%, #b9b0a6);
+  box-shadow: 0 3px 0 rgba(0,0,0,.25); transition: transform .22s cubic-bezier(.3,1.5,.5,1); }
+.switch input:checked + i { background: var(--leaf); }
+.switch input:checked + i::after { transform: translateX(26px); }
+.switch input:focus-visible + i { outline: 3px solid var(--cheese); outline-offset: 2px; }
+.switch:has(input:disabled) { cursor: not-allowed; opacity: .6; }
+
+/* keybinds */
+.keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.keyrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 14px; background: rgba(0,0,0,.16); }
+.keyrow b { font-weight: 700; }
+.chip-key { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; border: 0; background: transparent; padding: 0; }
+.kbd { font-family: var(--f-mono); font-size: 12.5px; padding: 4px 9px; border-radius: 9px; background: linear-gradient(#fff, #e7ddd1); color: #3a2a1d;
+  box-shadow: 0 3px 0 #a89580; font-weight: 600; text-shadow: none; }
+.chip-key:hover .kbd { background: linear-gradient(#fff6d6, #f4d688); }
+.chip-key.listening .kbd { background: var(--cheese); animation: pulse 1s infinite; }
+.chip-key.conflict .kbd { box-shadow: 0 3px 0 var(--danger); }
+.fixed-keys { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 12px; font-size: 13.5px; color: var(--ink-soft); }
+
+/* profiles */
+.profiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+.pcard { border-radius: 20px; padding: 18px; background: rgba(0,0,0,.16); border: 1px solid var(--glass-edge); display: flex; flex-direction: column; gap: 12px; transition: transform .15s, box-shadow .2s; min-width: 0; }
+.pcard:hover { transform: translateY(-2px); }
+.pcard.active { box-shadow: inset 0 0 0 2px var(--cheese); background: rgba(244,198,78,.1); }
+.pcard .top { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.pcard .avatar { width: 46px; height: 46px; border-radius: 15px; font-size: 21px; }
+.pcard .nm { font-family: var(--f-display); font-weight: 600; font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pcard .meta { font-size: 13px; color: var(--ink-soft); }
+.pcard .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.backup-list { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; padding-right: 4px; }
+.backup { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 13px; background: rgba(0,0,0,.14); }
+
+/* menus, popovers, modals, toasts */
+.menu { position: fixed; z-index: 60; min-width: 240px; padding: 8px; border-radius: 18px; background: var(--glass-strong); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--glass-edge); box-shadow: 0 18px 40px rgba(0,0,0,.4); animation: pop .18s cubic-bezier(.2,1.3,.4,1); }
+@keyframes pop { from { opacity: 0; transform: translateY(-6px) scale(.97); } }
+.menu .mi { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 9px 10px; border-radius: 12px; border: 0; background: transparent; font-weight: 700; }
+.menu .mi:hover { background: rgba(255,255,255,.1); }
+.menu .mi .avatar { width: 28px; height: 28px; border-radius: 9px; font-size: 14px; }
+.menu hr { border: 0; border-top: 1px solid rgba(255,255,255,.12); margin: 6px 4px; }
+.update-pop { position: absolute; left: 12px; bottom: 64px; width: 330px; z-index: 50; padding: 18px; border-radius: 22px; background: var(--glass-strong); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--glass-edge); box-shadow: 0 18px 40px rgba(0,0,0,.45); animation: popup .22s cubic-bezier(.2,1.3,.4,1); display: flex; flex-direction: column; gap: 12px; }
+.update-pop::after { content: ""; position: absolute; left: 34px; bottom: -9px; width: 16px; height: 16px; background: inherit; border-right: 1px solid var(--glass-edge); border-bottom: 1px solid var(--glass-edge); transform: rotate(45deg); backdrop-filter: none; }
+@keyframes popup { from { opacity: 0; transform: translateY(10px) scale(.96); } }
+.notes { font-size: 13.5px; line-height: 1.5; max-height: 130px; overflow-y: auto; padding: 10px 12px; border-radius: 12px; background: rgba(0,0,0,.22); }
+.notes ul { margin: 0; padding-left: 18px; }
+.spinner { width: 22px; height: 22px; border-radius: 50%; border: 3px solid rgba(255,255,255,.2); border-top-color: var(--cheese); animation: spin .8s linear infinite; flex: none; }
+
+.overlay { position: fixed; inset: 0; z-index: 88; display: grid; place-items: center; padding: 20px max(16px, env(safe-area-inset-right, 0px)) 20px max(16px, env(safe-area-inset-left, 0px));
+  background: var(--scrim); animation: scrimin .22s ease both; }
+@keyframes scrimin { from { background-color: transparent; } }
+@keyframes fade { from { opacity: 0; } }
+.modal { width: min(560px, 100%); max-height: calc(100% - 20px); overflow-y: auto; border-radius: 26px; padding: 26px; background: var(--glass-strong); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--glass-edge); box-shadow: 0 24px 60px rgba(0,0,0,.5); animation: popup .25s cubic-bezier(.2,1.3,.4,1); display: flex; flex-direction: column; gap: 16px; }
+.modal .acts { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 6px; }
+.modal.crash { width: min(660px, 100%); }
+.crash-head { display: flex; gap: 16px; align-items: center; }
+.crash-icon { width: 58px; height: 58px; border-radius: 18px; display: grid; place-items: center; background: linear-gradient(160deg, #ef6a52, #a8301f); box-shadow: 0 5px 0 #6e1d12; flex: none; }
+.crash-icon svg { width: 32px; height: 32px; }
+.logbox { font-family: var(--f-mono); font-size: 12px; line-height: 1.55; padding: 12px 14px; border-radius: 14px; background: rgba(0,0,0,.4); max-height: 160px; overflow: auto; white-space: pre; }
+.logbox .e { color: #ffb4a6; }
+
+.toasts { position: fixed; right: max(18px, env(safe-area-inset-right, 0px)); bottom: max(18px, env(safe-area-inset-bottom, 0px)); z-index: 96; display: flex; flex-direction: column; gap: 10px; align-items: flex-end; }
+.toast { display: flex; gap: 10px; align-items: center; padding: 12px 16px; border-radius: 16px; background: var(--glass-strong); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--glass-edge); box-shadow: 0 10px 26px rgba(0,0,0,.35); font-weight: 700; animation: toastin .3s cubic-bezier(.2,1.3,.4,1); max-width: 380px; }
+.toast.bad { box-shadow: inset 4px 0 0 var(--danger), 0 10px 26px rgba(0,0,0,.35); }
+.toast.ok { box-shadow: inset 4px 0 0 var(--ok), 0 10px 26px rgba(0,0,0,.35); }
+.toast.out { animation: toastout .25s forwards; }
+@keyframes toastin { from { opacity: 0; transform: translateX(30px); } }
+@keyframes toastout { to { opacity: 0; transform: translateX(30px); } }
+
+/* wizard */
+.wizard { width: min(820px, 100%); height: min(620px, 100%); display: grid; grid-template-rows: auto 1fr auto; border-radius: 28px; overflow: hidden;
+  background: var(--glass-strong); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); border: 1px solid var(--glass-edge); box-shadow: 0 30px 70px rgba(0,0,0,.55); animation: popup .3s cubic-bezier(.2,1.3,.4,1); }
+.wiz-top { padding: 20px 26px 14px; display: flex; flex-direction: column; gap: 12px; border-bottom: 1px solid rgba(255,255,255,.08); }
+.steps { display: flex; gap: 6px; }
+.steps i { flex: 1; height: 7px; border-radius: 6px; background: rgba(255,255,255,.14); transition: background .3s; }
+.steps i.done { background: var(--cheese-deep); } .steps i.cur { background: var(--cheese); }
+.wiz-body { padding: 26px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; animation: pagein .3s; }
+.wiz-foot { padding: 16px 26px; display: flex; justify-content: space-between; align-items: center; gap: 10px; border-top: 1px solid rgba(255,255,255,.08); background: rgba(0,0,0,.12); }
+.choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.choice { text-align: left; padding: 18px; border-radius: 20px; border: 2px solid var(--glass-edge); background: rgba(0,0,0,.18); display: flex; flex-direction: column; gap: 6px; transition: border-color .2s, transform .12s, background .2s; }
+.choice:hover { border-color: rgba(244,198,78,.6); } .choice:active { transform: scale(.98); }
+.choice.on { border-color: var(--cheese); background: rgba(244,198,78,.14); }
+.choice b { font-family: var(--f-display); font-weight: 600; font-size: 17px; }
+.choice span { font-size: 13.5px; color: var(--ink-soft); }
+.checkline { display: flex; gap: 12px; align-items: flex-start; padding: 14px; border-radius: 16px; background: rgba(0,0,0,.18); cursor: pointer; }
+.checkline input { width: 22px; height: 22px; accent-color: var(--cheese); flex: none; margin-top: 1px; cursor: pointer; }
+
+/* settings page */
+.legal { font-size: 13.5px; line-height: 1.6; color: var(--ink-soft); }
+details.lic { border-radius: 14px; background: rgba(0,0,0,.16); padding: 0 14px; }
+details.lic summary { padding: 12px 0; font-weight: 700; cursor: pointer; list-style: none; display: flex; justify-content: space-between; gap: 10px; }
+details.lic summary::after { content: "+"; font-family: var(--f-display); font-size: 20px; line-height: 1; }
+details.lic[open] summary::after { content: "–"; }
+details.lic .mono { white-space: pre-wrap; padding-bottom: 14px; color: var(--ink-soft); max-height: 220px; overflow: auto; display: block; }
+.lic-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.lic-table td { padding: 8px 6px; border-bottom: 1px solid rgba(255,255,255,.08); }
+.lic-table td:last-child { text-align: right; color: var(--ink-soft); white-space: nowrap; }
+
+/* prototype panel */
+.proto { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(12px, env(safe-area-inset-bottom, 0px)); z-index: 97; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center;
+  padding: 7px 8px 7px 14px; border-radius: 16px; background: rgba(20, 12, 40, .82); border: 1px dashed rgba(244,198,78,.7); font-size: 12.5px; font-weight: 700; max-width: calc(100% - 32px); }
+.proto .btn { font-size: 12.5px; padding: 5px 10px; border-radius: 10px; }
+.proto.min > :not(.pt) { display: none; }
+
+
+/* themed dropdowns, context menu, tooltips */
+.dd { position: relative; display: block; width: 100%; min-width: 0; }
+.dd > select { display: none; }
+.dd-btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 13px; border: 1px solid var(--glass-edge);
+  background: rgba(0,0,0,.28); font-weight: 600; text-align: left; transition: border-color .2s, background .2s, transform .1s; }
+.dd-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.dd-btn svg { width: 16px; height: 16px; flex: none; transition: transform .2s; }
+.dd-btn:hover:not(:disabled) { border-color: rgba(244,198,78,.6); background: rgba(0,0,0,.36); }
+.dd-btn:active:not(:disabled) { transform: scale(.98); }
+.dd-btn[aria-expanded="true"] { border-color: var(--cheese); }
+.dd-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+.dd-btn:disabled { opacity: .55; }
+.menu.dd-menu { min-width: 0; max-height: 320px; overflow-y: auto; z-index: 99; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.3) transparent; }
+.menu .mi.sel { color: var(--cheese); }
+.menu .mi.act { background: rgba(255,255,255,.12); }
+.menu .mi[disabled] { opacity: .4; cursor: default; }
+.menu .mi[disabled]:hover { background: transparent; }
+.menu .mi .sc { margin-left: auto; padding-left: 18px; font-family: var(--f-mono); font-size: 12px; color: var(--ink-faint); font-weight: 400; }
+.menu .mi svg { width: 18px; height: 18px; flex: none; }
+.menu.ctx { min-width: 220px; z-index: 99; }
+.tt { position: fixed; z-index: 99; max-width: 300px; padding: 7px 11px; border-radius: 10px; background: var(--glass-strong); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--glass-edge); box-shadow: 0 8px 20px rgba(0,0,0,.35); font: 700 12.5px var(--f-body); pointer-events: none; animation: fade .12s; }
+
+.reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
+
+@container app (max-width: 1100px) { .grid2 { grid-template-columns: 1fr; } .page-title small { display: none; } }
+@container app (max-width: 900px) { .hero { grid-template-columns: 1fr; } .hero .big-logo { display: none; } }
+@container app (max-width: 760px) { .set { grid-template-columns: 1fr; gap: 10px; } .set .ctl { justify-content: flex-start; } }
+@container app (max-width: 620px) {
+  .body { --rail-w: 64px !important; }
+  .nav a .lbl, .rail .hide-c { opacity: 0; pointer-events: none; }
+  .nav a { padding: 11px; }
+  .version { padding: 9px; font-size: 11px; }
+  .logo-wrap, .winctl .mx, .winctl .mn { display: none; }
+  .profile-btn .name { display: none; }
+  .profile-btn { padding: 0 5px; }
+  .main { padding-left: 14px; padding-right: 14px; }
+  .btn.play { font-size: 24px; padding: 16px 30px; }
+  .update-pop { width: min(330px, calc(100vw - 30px)); }
+}
+
+/* window edges for resizing (hidden while maximised) */
+.rz { position: fixed; z-index: 120; }
+.rz-north, .rz-south { left: 10px; right: 10px; height: 5px; cursor: ns-resize; }
+.rz-north { top: 0; } .rz-south { bottom: 0; }
+.rz-east, .rz-west { top: 10px; bottom: 10px; width: 5px; cursor: ew-resize; }
+.rz-east { right: 0; } .rz-west { left: 0; }
+.rz-northeast, .rz-northwest, .rz-southeast, .rz-southwest { width: 12px; height: 12px; }
+.rz-northeast { top: 0; right: 0; cursor: nesw-resize; } .rz-southwest { bottom: 0; left: 0; cursor: nesw-resize; }
+.rz-northwest { top: 0; left: 0; cursor: nwse-resize; } .rz-southeast { bottom: 0; right: 0; cursor: nwse-resize; }
+body.win-max .rz { display: none; }
+/* the prototype's test bar is replaced by the Developer page in the app */
+.proto { display: none !important; }

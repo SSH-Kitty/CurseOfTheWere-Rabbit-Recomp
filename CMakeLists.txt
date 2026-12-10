@@ -1,7 +1,8 @@
 # Wallace & Gromit: The Curse of the Were-Rabbit (original Xbox), statically recompiled
 
 cmake_minimum_required(VERSION 3.25)
-project(game LANGUAGES C CXX)
+project(game VERSION 1.2.0 LANGUAGES C CXX)
+add_compile_definitions(GAME_VERSION="${PROJECT_VERSION}")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
