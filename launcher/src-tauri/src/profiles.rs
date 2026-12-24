@@ -4,7 +4,15 @@
 use crate::paths::write_atomic;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+/// profile.json and index.json are read, changed and written back; this keeps two of those (the game's exit thread
+/// adding play time while the player renames, say) from losing one another's change.
+fn lock() -> MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 pub const DEFAULT_NAME: &str = "Wererabbit";
 
@@ -36,7 +44,10 @@ pub struct ProfileList {
 }
 
 fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 fn root(data: &Path) -> PathBuf {
@@ -86,26 +97,41 @@ fn new_id(data: &Path) -> String {
 }
 
 fn read_index(data: &Path) -> Index {
-    std::fs::read(root(data).join("index.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    std::fs::read(root(data).join("index.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
 }
 
 fn write_index(data: &Path, idx: &Index) -> Result<(), String> {
-    write_atomic(&root(data).join("index.json"), &serde_json::to_vec_pretty(idx).unwrap_or_default())
+    write_atomic(
+        &root(data).join("index.json"),
+        &serde_json::to_vec_pretty(idx).unwrap_or_default(),
+    )
 }
 
 fn read_info(data: &Path, id: &str) -> Option<ProfileInfo> {
-    let mut p: ProfileInfo = serde_json::from_slice(&std::fs::read(dir(data, id).ok()?.join("profile.json")).ok()?).ok()?;
+    let mut p: ProfileInfo =
+        serde_json::from_slice(&std::fs::read(dir(data, id).ok()?.join("profile.json")).ok()?).ok()?;
     p.id = id.to_string();
     Some(p)
 }
 
 fn write_info(data: &Path, p: &ProfileInfo) -> Result<(), String> {
-    write_atomic(&dir(data, &p.id)?.join("profile.json"), &serde_json::to_vec_pretty(p).unwrap_or_default())
+    write_atomic(
+        &dir(data, &p.id)?.join("profile.json"),
+        &serde_json::to_vec_pretty(p).unwrap_or_default(),
+    )
 }
 
 /// Lists the profiles in their saved order. Folders that went missing are dropped, and profile folders that
 /// aren't in the list yet are added at the end. On first start the default profile is created.
 pub fn list(data: &Path) -> Result<ProfileList, String> {
+    let _g = lock();
+    list_inner(data)
+}
+
+fn list_inner(data: &Path) -> Result<ProfileList, String> {
     std::fs::create_dir_all(root(data)).map_err(|e| format!("The data folder can't be written to: {e}"))?;
     let mut idx = read_index(data);
     let mut profiles: Vec<ProfileInfo> = idx.order.iter().filter_map(|id| read_info(data, id)).collect();
@@ -130,7 +156,10 @@ pub fn list(data: &Path) -> Result<ProfileList, String> {
         idx.order = order;
         write_index(data, &idx)?;
     }
-    Ok(ProfileList { active: idx.active, profiles })
+    Ok(ProfileList {
+        active: idx.active,
+        profiles,
+    })
 }
 
 fn create_profile(data: &Path, name: &str, copy_from: Option<&str>) -> Result<ProfileInfo, String> {
@@ -143,14 +172,23 @@ fn create_profile(data: &Path, name: &str, copy_from: Option<&str>) -> Result<Pr
             std::fs::create_dir_all(d.join("backups")).map_err(|e| format!("Couldn't create the profile: {e}"))?;
         }
     }
-    let p = ProfileInfo { id, name: name.to_string(), created: now_ms(), last_played: None, minutes: 0 };
+    let p = ProfileInfo {
+        id,
+        name: name.to_string(),
+        created: now_ms(),
+        last_played: None,
+        minutes: 0,
+    };
     write_info(data, &p)?;
     Ok(p)
 }
 
 fn ensure_unique(data: &Path, name: &str, except: Option<&str>) -> Result<(), String> {
-    let l = list(data)?;
-    if l.profiles.iter().any(|p| Some(p.id.as_str()) != except && p.name.to_lowercase() == name.to_lowercase()) {
+    let l = list_inner(data)?;
+    if l.profiles
+        .iter()
+        .any(|p| Some(p.id.as_str()) != except && p.name.to_lowercase() == name.to_lowercase())
+    {
         return Err("There's already a profile with that name.".into());
     }
     Ok(())
@@ -158,26 +196,29 @@ fn ensure_unique(data: &Path, name: &str, except: Option<&str>) -> Result<(), St
 
 pub fn create(data: &Path, name: &str) -> Result<ProfileInfo, String> {
     let name = clean_name(name)?;
+    let _g = lock();
     ensure_unique(data, &name, None)?;
     let p = create_profile(data, &name, None)?;
-    list(data)?;
+    list_inner(data)?;
     Ok(p)
 }
 
 pub fn duplicate(data: &Path, id: &str, name: &str) -> Result<ProfileInfo, String> {
     let name = clean_name(name)?;
+    let _g = lock();
     ensure_unique(data, &name, None)?;
     read_info(data, id).ok_or("That profile doesn't exist.")?;
     let mut p = create_profile(data, &name, Some(id))?;
     p.last_played = None;
     p.minutes = 0;
     write_info(data, &p)?;
-    list(data)?;
+    list_inner(data)?;
     Ok(p)
 }
 
 pub fn rename(data: &Path, id: &str, name: &str) -> Result<(), String> {
     let name = clean_name(name)?;
+    let _g = lock();
     ensure_unique(data, &name, Some(id))?;
     let mut p = read_info(data, id).ok_or("That profile doesn't exist.")?;
     p.name = name;
@@ -185,7 +226,8 @@ pub fn rename(data: &Path, id: &str, name: &str) -> Result<(), String> {
 }
 
 pub fn remove(data: &Path, id: &str) -> Result<(), String> {
-    let l = list(data)?;
+    let _g = lock();
+    let l = list_inner(data)?;
     if l.profiles.len() < 2 {
         return Err("There must always be at least one profile.".into());
     }
@@ -193,10 +235,11 @@ pub fn remove(data: &Path, id: &str) -> Result<(), String> {
         return Err("That profile doesn't exist.".into());
     }
     std::fs::remove_dir_all(dir(data, id)?).map_err(|e| format!("Couldn't remove the profile: {e}"))?;
-    list(data).map(|_| ())
+    list_inner(data).map(|_| ())
 }
 
 pub fn set_active(data: &Path, id: &str) -> Result<(), String> {
+    let _g = lock();
     read_info(data, id).ok_or("That profile doesn't exist.")?;
     let mut idx = read_index(data);
     idx.active = id.to_string();
@@ -205,23 +248,37 @@ pub fn set_active(data: &Path, id: &str) -> Result<(), String> {
 
 /// Adds play time after a session and records when it ended.
 pub fn add_play_time(data: &Path, id: &str, minutes: u64) -> Result<(), String> {
+    let _g = lock();
     let mut p = read_info(data, id).ok_or("That profile doesn't exist.")?;
-    p.minutes += minutes;
+    p.minutes = p.minutes.saturating_add(minutes);
     p.last_played = Some(now_ms());
     write_info(data, &p)
 }
 
 /// Copies a folder tree. Symlinks are not followed, so a link can't pull files from elsewhere into a profile.
 pub fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
+    copy_tree(src, dst, false)
+}
+
+/// Copies a folder tree as it is, symlinks included (made again as links, never followed): for moving the data
+/// folder, whose Wine prefixes and texture packs depend on their links.
+pub fn copy_dir_keep_links(src: &Path, dst: &Path) -> std::io::Result<()> {
+    copy_tree(src, dst, true)
+}
+
+fn copy_tree(src: &Path, dst: &Path, links: bool) -> std::io::Result<()> {
     std::fs::create_dir_all(dst)?;
     for e in std::fs::read_dir(src)? {
         let e = e?;
         let ft = e.file_type()?;
         let to = dst.join(e.file_name());
         if ft.is_dir() {
-            copy_dir(&e.path(), &to)?;
+            copy_tree(&e.path(), &to, links)?;
         } else if ft.is_file() {
             std::fs::copy(e.path(), &to)?;
+        } else if ft.is_symlink() && links {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(std::fs::read_link(e.path())?, &to)?;
         }
     }
     Ok(())
@@ -262,15 +319,40 @@ mod tests {
         assert!(create(d, "gromit").is_err(), "names are unique, ignoring case");
         std::fs::write(dir(d, &g.id).unwrap().join("hdd/save.bin"), b"cheese").unwrap();
         let copy = duplicate(d, &g.id, "Gromit 2").unwrap();
-        assert_eq!(std::fs::read(dir(d, &copy.id).unwrap().join("hdd/save.bin")).unwrap(), b"cheese");
+        assert_eq!(
+            std::fs::read(dir(d, &copy.id).unwrap().join("hdd/save.bin")).unwrap(),
+            b"cheese"
+        );
         rename(d, &copy.id, "Feathers").unwrap();
         set_active(d, &copy.id).unwrap();
         assert_eq!(list(d).unwrap().active, copy.id);
         remove(d, &copy.id).unwrap();
         let l = list(d).unwrap();
         assert_eq!(l.profiles.len(), 2);
-        assert!(l.profiles.iter().any(|p| p.id == l.active), "active falls back to an existing profile");
+        assert!(
+            l.profiles.iter().any(|p| p.id == l.active),
+            "active falls back to an existing profile"
+        );
         add_play_time(d, &first, 7).unwrap();
-        assert_eq!(read_info(d, &first).unwrap().minutes, 7);
+        add_play_time(d, &first, u64::MAX).unwrap();
+        assert_eq!(
+            read_info(d, &first).unwrap().minutes,
+            u64::MAX,
+            "saturates, never wraps"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copies_with_and_without_links() {
+        let t = tempfile::tempdir().unwrap();
+        let src = t.path().join("src");
+        std::fs::create_dir_all(src.join("d")).unwrap();
+        std::fs::write(src.join("d/f"), b"1").unwrap();
+        std::os::unix::fs::symlink("d/f", src.join("link")).unwrap();
+        copy_dir(&src, &t.path().join("a")).unwrap();
+        assert!(t.path().join("a/d/f").is_file() && t.path().join("a/link").symlink_metadata().is_err());
+        copy_dir_keep_links(&src, &t.path().join("b")).unwrap();
+        assert_eq!(std::fs::read_link(t.path().join("b/link")).unwrap(), Path::new("d/f"));
     }
 }

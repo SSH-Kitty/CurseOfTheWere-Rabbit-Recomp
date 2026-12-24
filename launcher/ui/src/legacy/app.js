@@ -4,6 +4,8 @@ export function initLegacy(boot, API) {
 "use strict";
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+// a profile's letter for its avatar; a hand-edited profile.json may have an empty name
+const initial = n => (String(n ?? "")[0] || "?").toUpperCase();
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const store = {
   get(k, d) { try { const v = localStorage.getItem("cotwr." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -73,7 +75,7 @@ const KEY_TARGETS = [
   ["start","Start (pause)",["Escape"]],["back","Back",["Tab"]],["left_stick","Left stick press",["Shift"]],["right_stick","Right stick press",["MouseMiddle"]],
   ["dpad_up","D-pad up",["Up"]],["dpad_down","D-pad down",["Down"]],["dpad_left","D-pad left",["Left"]],["dpad_right","D-pad right",["Right"]],
 ];
-const RESERVED = { F3: "F3 takes screenshots for bug reports in the game", F5: "F5 turns the free camera on and off", F6: "F6 hides the HUD" };
+const RESERVED = { F5: "F5 turns the free camera on and off", F6: "F6 hides the HUD", F11: "F11 saves a debug capture for bug reports in the game", F12: "F12 takes a screenshot in the game" };
 const defaults = () => { const s = {}; TABS.forEach(t => t.rows.forEach(r => s[r.k] = r.d)); s.keys = {}; KEY_TARGETS.forEach(([k,,d]) => s.keys[k] = d.slice()); return s; };
 
 /* ---------------- state ---------------- */
@@ -118,7 +120,7 @@ const apiErr = (e) => toast(String(e && e.message || e), "bad");
 async function reloadProfiles() { if (!API) return; const b = await API.boot(); S.profiles = fromBoot(b); S.active = b.active; save(); renderAll(); }
 const save = () => store.set("state", S);
 const prof = () => S.profiles.find(p => p.id === S.active) || S.profiles[0];
-let running = false, runStart = 0, runTimer = 0, version = "1.2";
+let running = false, runStart = 0, runTimer = 0, version = boot && boot.version ? boot.version.replace(/\.0$/, "") : "1.2";
 
 /* ---------------- toasts ---------------- */
 function toast(msg, kind = "") {
@@ -139,9 +141,10 @@ function modal(html, cls = "", onClose) {
   setTimeout(() => { const f = o.querySelector("input,[data-focus],.btn"); f && f.focus(); }, 30);
   return { el: o.firstElementChild, close };
 }
-function confirmBox({ title, body, ok = "Confirm", kind = "danger" }) {
+// body is plain text; html (markup with every value escaped by the caller) only where formatting is needed
+function confirmBox({ title, body = "", html, ok = "Confirm", kind = "danger" }) {
   return new Promise(res => {
-    const m = modal(`<h2>${esc(title)}</h2><p class="muted">${body}</p><div class="acts"><button class="btn ghost" data-x>Cancel</button><button class="btn ${kind}" data-ok data-focus>${esc(ok)}</button></div>`, "", () => res(false));
+    const m = modal(`<h2>${esc(title)}</h2><p class="muted">${html ?? esc(body)}</p><div class="acts"><button class="btn ghost" data-x>Cancel</button><button class="btn ${kind}" data-ok data-focus>${esc(ok)}</button></div>`, "", () => res(false));
     m.el.querySelector("[data-x]").onclick = () => m.close();
     m.el.querySelector("[data-ok]").onclick = () => { res(true); m.el.parentElement.remove(); modalStack.pop(); };
   });
@@ -226,7 +229,6 @@ $("#rmSw").onchange = e => { S.reduce = e.target.checked; applyTheme(); save(); 
 
 /* ---------------- navigation ---------------- */
 const TITLES = { dashboard: ["Dashboard", ""], install: ["Install", "disc image and game code"], configure: ["Configure", "game settings"], profiles: ["Profiles", "saves and backups"], launcher: ["Launcher settings", ""], dev: ["Developer", "tools for testing"] };
-const LOCKED_PAGES = ["install", "configure", "profiles"];
 function go(page, push = true) {
   if (!TITLES[page] || (page === "dev" && !S.dev)) page = "dashboard";
   if (typeof dlog === "function") dlog("page: " + page);
@@ -257,7 +259,7 @@ $("#profileBtn").onclick = e => {
   if (running) return toast("Close the game before switching profiles.", "bad");
   const r = $("#profileBtn").getBoundingClientRect();
   menuEl = document.createElement("div"); menuEl.className = "menu"; menuEl.setAttribute("role", "menu");
-  menuEl.innerHTML = S.profiles.map(p => `<button class="mi" role="menuitem" data-id="${p.id}"><span class="avatar">${esc(p.name[0].toUpperCase())}</span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.name)}</span>${p.id === S.active ? '<svg width="18" height="18" style="color:var(--cheese)"><use href="#i-check"/></svg>' : ""}</button>`).join("")
+  menuEl.innerHTML = S.profiles.map(p => `<button class="mi" role="menuitem" data-id="${esc(p.id)}"><span class="avatar">${esc(initial(p.name))}</span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.name)}</span>${p.id === S.active ? '<svg width="18" height="18" style="color:var(--cheese)"><use href="#i-check"/></svg>' : ""}</button>`).join("")
     + `<hr><button class="mi" data-manage><svg width="20" height="20"><use href="#i-users"/></svg>Manage profiles</button>`;
   menuEl.style.top = (r.bottom + 8) + "px"; menuEl.style.right = Math.max(12, innerWidth - r.right) + "px";
   document.body.append(menuEl);
@@ -279,7 +281,7 @@ function fmtAgo(t) {
 }
 const fmtMin = m => m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min";
 function renderDash() {
-  const p = prof(), night = isNight();
+  const p = prof();
   $("#heroProfile").textContent = "Profile: " + p.name;
   $("#stLast").textContent = fmtAgo(p.last); $("#stTime").textContent = fmtMin(p.minutes);
   $("#stMode").textContent = onWindows ? "Windows" : runner() ? protonName() : "Native Linux";
@@ -370,7 +372,8 @@ function stopGame(crash) {
   if (running) dlog(crash ? "game ended with an error: " + crash : "game closed normally", crash ? "w" : "i");
   if (!running) return;
   const mins = Math.max(1, Math.round((Date.now() - runStart) / 60000));
-  const p = prof(); p.last = Date.now(); p.minutes += mins; save(); API?.addPlayTime(p.id, mins).catch(apiErr);
+  // a simulated end (prototype and Developer buttons): the backend counts a real run's time itself
+  const p = prof(); p.last = Date.now(); p.minutes += mins; save();
   running = false; clearInterval(runTimer); updatePause(); resetIdle(); $("#runPill").hidden = true; showExitButton(); renderAll();
   if (!crash) toast("Game closed. " + fmtMin(mins) + " added to " + p.name + ".", "ok");
   else showCrash(crash);
@@ -378,7 +381,7 @@ function stopGame(crash) {
 const CRASHES = {
   segv: { code: "Signal 11 (SIGSEGV)", title: "The game crashed while running", what: "The game tried to read memory it shouldn't, which usually means a bug in the port rather than anything on your PC.",
     fix: "Start the game again; your last save is safe. If it keeps happening at the same place, report it with the details below so it can be fixed.",
-    log: ["[12:41:07] Game: default.xbe in …/assets/game.iso, sha1 f0d1b278…", "[12:41:09] Renderer: Vulkan on AMD Radeon RX 6800 XT", "[12:53:22] Save: GAME.SAV written (slot 1)", '<span class="e">error: signal 11 at 0x7f3a2c41d0e0 (guest 0025D6AD)</span>', '<span class="e">error:   guest stack: 0025D6AD 0025FB50 000C98C0 000C7230</span>'] },
+    log: ["[12:41:07] Game: default.xbe in …/assets/game.iso, sha1 f0d1b278…", "[12:41:09] Renderer: Vulkan on an example graphics card", "[12:53:22] Save: GAME.SAV written (slot 1)", '<span class="e">error: signal 11 at 0x7f3a2c41d0e0 (guest 0025D6AD)</span>', '<span class="e">error:   guest stack: 0025D6AD 0025FB50 000C98C0 000C7230</span>'] },
   gpu: { code: "Exit code 1", title: "Vulkan could not be started", what: "Your graphics card or its driver couldn't start the Vulkan renderer the game is set to use.",
     fix: "Update your graphics driver. On Windows you can also pick Direct3D 12 or 11 under Configure > Display > Renderer.",
     log: ["[09:02:11] Game: default.xbe in …/assets/game.iso, sha1 f0d1b278…", '<span class="e">error: Renderer: Vulkan could not be started</span>', '<span class="e">error: d3d: renderer init failed</span>'] },
@@ -423,7 +426,8 @@ pxSeasonLbl();
 const TIMES = ["auto", "dawn", "day", "dusk", "night"];
 const pxTimeLbl = () => $("#pxTime").textContent = "Time: " + (themePick() === "auto" ? "clock (" + phase() + ")" : themePick());
 $("#pxTime").onclick = () => { S.theme = TIMES[(TIMES.indexOf(themePick()) + 1) % TIMES.length]; applyTheme(); save(); pxTimeLbl(); };
-setInterval(pxTimeLbl, 2000); pxTimeLbl();
+if (!API) setInterval(pxTimeLbl, 2000);  // the prototype bar is hidden in the app
+pxTimeLbl();
 $("#protoToggle").onclick = () => $("#proto").classList.toggle("min");
 
 /* lock what the game uses while it runs */
@@ -671,7 +675,7 @@ document.addEventListener("contextmenu", e => { if (listening) e.preventDefault(
 document.addEventListener("mousedown", e => { if (listening && e.target.closest(".chip-key")?.dataset.k !== listening && e.target.closest("#cfgBody")) bindKey(e); }, true);
 $("#resetTab").onclick = async () => {
   const t = TABS.find(x => x.id === cfgTab);
-  if (!await confirmBox({ title: `Reset ${t.name}?`, body: `Every setting on the ${t.name} tab goes back to its default for the ${esc(prof().name)} profile.`, ok: "Reset", kind: "cheese" })) return;
+  if (!await confirmBox({ title: `Reset ${t.name}?`, body: `Every setting on the ${t.name} tab goes back to its default for the ${prof().name} profile.`, ok: "Reset", kind: "cheese" })) return;
   const d = defaults(), s = prof().settings;
   if (cfgTab === "keys") s.keys = d.keys; else t.rows.forEach(r => s[r.k] = d[r.k]);
   API?.reset(prof().id, cfgTab === "keys" ? ["keys"] : t.rows.map(r => r.k)).catch(apiErr);
@@ -680,13 +684,12 @@ $("#resetTab").onclick = async () => {
 
 /* ---------------- profiles ---------------- */
 function renderProfiles() {
-  const p = prof();
   $("#profileGrid").innerHTML = S.profiles.map(x => `<div class="pcard ${x.id === S.active ? "active" : ""}">
-    <div class="top"><span class="avatar">${esc(x.name[0].toUpperCase())}</span><div style="min-width:0"><div class="nm" title="${esc(x.name)}">${esc(x.name)}</div><div class="meta">${x.id === S.active ? "In use · " : ""}${fmtMin(x.minutes)} played</div></div></div>
+    <div class="top"><span class="avatar">${esc(initial(x.name))}</span><div style="min-width:0"><div class="nm" title="${esc(x.name)}">${esc(x.name)}</div><div class="meta">${x.id === S.active ? "In use · " : ""}${fmtMin(x.minutes)} played</div></div></div>
     <div class="meta">Last played: ${esc(fmtAgo(x.last))}</div>
-    <div class="acts">${x.id === S.active ? "" : `<button class="btn cheese sm" data-a="use" data-id="${x.id}" data-lock>Use</button>`}
-      <button class="btn ghost sm" data-a="ren" data-id="${x.id}" data-lock>Rename</button><button class="btn ghost sm" data-a="dup" data-id="${x.id}" data-lock>Duplicate</button>
-      <button class="btn ghost sm" data-a="del" data-id="${x.id}" data-lock ${S.profiles.length < 2 ? 'disabled title="There must always be at least one profile"' : ""}>Remove</button></div></div>`).join("");
+    <div class="acts">${x.id === S.active ? "" : `<button class="btn cheese sm" data-a="use" data-id="${esc(x.id)}" data-lock>Use</button>`}
+      <button class="btn ghost sm" data-a="ren" data-id="${esc(x.id)}" data-lock>Rename</button><button class="btn ghost sm" data-a="dup" data-id="${esc(x.id)}" data-lock>Duplicate</button>
+      <button class="btn ghost sm" data-a="del" data-id="${esc(x.id)}" data-lock ${S.profiles.length < 2 ? 'disabled title="There must always be at least one profile"' : ""}>Remove</button></div></div>`).join("");
   $$("#profileGrid [data-a]").forEach(b => b.onclick = async () => {
     const x = S.profiles.find(q => q.id === b.dataset.id);
     if (b.dataset.a === "use") switchProfile(x.id);
@@ -706,12 +709,33 @@ function renderProfiles() {
       }
     }
   });
+  renderBackups();
+  if (API) loadBackups();
+  lockUI();
+}
+/* the profile's backups: the game makes one at every start (keeping 10), the launcher one before every restore */
+async function loadBackups() {
+  const p = prof();
+  try {
+    p.backups = (await API.backups(p.id)).map(b => ({ id: b.name, name: b.note || "Game start", when: b.when, size: fmtSize(b.size) + " · " + b.saves + " save" + (b.saves === 1 ? "" : "s"), auto: !b.note }));
+  } catch (e) { return apiErr(e); }
+  if (prof() === p) renderBackups();
+}
+const zipName = (p, when) => `${p.name.replace(/[^\w -]+/g, "").trim() || "saves"} saves ${new Date(when).toLocaleDateString("en-CA")}.zip`;
+async function exportSaves(b) {
+  const p = prof();
+  if (!API) return toast(`Saved ${zipName(p, Date.now())}`, "ok");
+  const dest = await API.pickSaveZip(zipName(p, b ? b.when : Date.now())); if (!dest) return;
+  try { await API.backupExport(p.id, b ? b.id : null, dest); toast("Saved " + dest.split(/[\\/]/).pop() + ".", "ok"); } catch (e) { apiErr(e); }
+}
+function renderBackups() {
+  const p = prof();
   $("#bkProfile").textContent = p.name;
   $("#backupList").innerHTML = p.backups.length ? p.backups.map((b, i) => `<div class="backup"><div style="min-width:0"><b>${esc(b.name)}</b> <span class="faint" style="font-size:13px">· ${esc(fmtAgo(b.when))} · ${esc(b.size)}</span>${b.auto ? ' <span class="chip" style="font-size:11px;padding:2px 8px">automatic</span>' : ""}</div>
     <button class="btn ghost sm" data-rs="${i}" data-lock>Restore</button><button class="btn ghost sm" data-ex="${i}" data-lock title="Save this backup as a .zip">Export</button></div>`).join("")
     : '<p class="muted">No backups yet.</p>';
-  $$("#backupList [data-rs]").forEach(b => b.onclick = () => restore(p.backups[+b.dataset.rs].name + " (" + fmtAgo(p.backups[+b.dataset.rs].when) + ")"));
-  $$("#backupList [data-ex]").forEach(b => b.onclick = () => toast(`Saved ${p.name}-backup.zip`, "ok"));
+  $$("#backupList [data-rs]").forEach(b => b.onclick = () => { const x = p.backups[+b.dataset.rs]; restore(x.name + " (" + fmtAgo(x.when) + ")", () => API.backupRestore(p.id, x.id)); });
+  $$("#backupList [data-ex]").forEach(b => b.onclick = () => exportSaves(p.backups[+b.dataset.ex]));
   lockUI();
 }
 /* saves from the game as it was before the launcher: copied into the active profile, never moved */
@@ -731,22 +755,31 @@ async function bringIn(after) {
     await reloadProfiles(); toast("Brought in " + parts.join(", ").replace(/, ([^,]*)$/, " and $1") + ".", "ok"); after && after();
   } catch (e) { apiErr(e); }
 }
-async function restore(what) {
+async function restore(what, doIt) {
   const p = prof();
-  if (!await confirmBox({ title: "Restore these saves?", body: `<b>${esc(what)}</b> replaces the current saves of <b>${esc(p.name)}</b>. Your current saves are backed up first, so you can undo this from the list.`, ok: "Restore", kind: "cheese" })) return;
+  if (running) return toast("Close the game first: it's using the saves.", "bad");
+  if (!await confirmBox({ title: "Restore these saves?", html: `<b>${esc(what)}</b> replaces the current saves of <b>${esc(p.name)}</b>. Your current saves are backed up first, so you can undo this from the list.`, ok: "Restore", kind: "cheese" })) return;
+  if (API) {
+    try { await doIt(); } catch (e) { return apiErr(e); }
+    await loadBackups(); return toast("Saves restored. The previous saves are in the list as \"Before restore\".", "ok");
+  }
   p.backups.unshift({ name: "Before restore", when: Date.now(), size: "214 KB", auto: false }); save(); renderProfiles(); toast("Saves restored. The previous saves are in the list as \"Before restore\".", "ok");
 }
 $("#addProfile").onclick = async () => { const n = await askName({ title: "New profile", ok: "Create" }); if (n) {
   if (API) { try { await API.create(n); await reloadProfiles(); } catch (e) { return apiErr(e); } }
   else { const x = newProfile(n); S.profiles.push(x); save(); renderAll(); }
   toast(n + " created. It starts with no saves and default settings.", "ok"); } };
-$("#exportBtn").onclick = () => { const p = prof(); const d = new Date().toISOString().slice(0, 10); p.backups.unshift({ name: "Manual backup", when: Date.now(), size: "214 KB", auto: false }); save(); renderProfiles(); toast(`Saved ${p.name}-${d}.zip`, "ok"); };
-$("#importBtn").onclick = () => $("#importFile").click();
+$("#exportBtn").onclick = () => API ? exportSaves(null) : (() => { const p = prof(); const d = new Date().toISOString().slice(0, 10); p.backups.unshift({ name: "Manual backup", when: Date.now(), size: "214 KB", auto: false }); save(); renderProfiles(); toast(`Saved ${p.name}-${d}.zip`, "ok"); })();
+$("#importBtn").onclick = async () => {
+  if (!API) return $("#importFile").click();
+  const f = await API.pickZip(); if (!f) return;
+  restore(f.split(/[\\/]/).pop(), async () => { const n = await API.backupImport(prof().id, f); if (!n) toast("That backup holds no saves.", "bad"); });
+};
 if (S.oldSaves) {
   const ob = document.createElement("button"); ob.className = "btn ghost"; ob.id = "importOldBtn"; ob.setAttribute("data-lock", "");
   ob.innerHTML = '<svg><use href="#i-download"/></svg>Saves from the earlier version';
   ob.title = `${S.oldSaves.saves} save(s) in ${S.oldSaves.path}`;
-  ob.onclick = async () => { if (await confirmBox({ title: "Bring in your earlier saves?", body: `The ${S.oldSaves.saves} save(s) from <span class="mono">${esc(S.oldSaves.path)}</span> are copied into <b>${esc(prof().name)}</b>. If this profile already has saves, they're backed up first. The originals stay where they are.`, ok: "Bring them in", kind: "cheese" })) importOld(); };
+  ob.onclick = async () => { if (await confirmBox({ title: "Bring in your earlier saves?", html: `The ${S.oldSaves.saves} save(s) from <span class="mono">${esc(S.oldSaves.path)}</span> are copied into <b>${esc(prof().name)}</b>. If this profile already has saves, they're backed up first. The originals stay where they are.`, ok: "Bring them in", kind: "cheese" })) importOld(); };
   $("#importBtn").after(ob);
 }
 if (API) {
@@ -763,6 +796,12 @@ $("#importFile").onchange = e => {
   restore(f.name);
 };
 
+/* links to the project's pages open in the browser, not inside the launcher */
+document.addEventListener("click", e => {
+  const a = e.target.closest && e.target.closest("a[href^='https://']"); if (!a || !API) return;
+  e.preventDefault(); API.openUrl(a.href).catch(apiErr);
+});
+
 /* ---------------- launcher settings bits ---------------- */
 $("#upSw").onchange = e => { S.checkAtStart = e.target.checked; save(); };
 $("#chanSel").onchange = e => { S.channel = e.target.value; save(); toast(S.channel === "unstable" ? "You'll get test builds. They may have bugs." : "Back on stable releases.", "ok"); };
@@ -773,7 +812,7 @@ $$("[data-open]").forEach(b => b.onclick = () => API && OPEN_KIND[b.dataset.open
 $("#moveData").onclick = async () => {
   if (!API) return toast("In the app this asks for a new folder and moves everything there.");
   const p = await API.pickFolder(); if (!p) return;
-  if (!await confirmBox({ title: "Move the game files?", body: `Profiles, saves, the disc image and the game code move to <b>${esc(p)}</b>. This can take a minute if the folder is on another drive.`, ok: "Move", kind: "cheese" })) return;
+  if (!await confirmBox({ title: "Move the game files?", html: `Profiles, saves, the disc image and the game code move to <b>${esc(p)}</b>. This can take a minute if the folder is on another drive.`, ok: "Move", kind: "cheese" })) return;
   try { S.dataDir = await API.setDataDir(p, true); save(); $("#dataPath").textContent = S.dataDir; await reloadProfiles(); toast("Moved to " + S.dataDir, "ok"); } catch (e) { apiErr(e); }
 };
 if (S.dataDir) $("#dataPath").textContent = S.dataDir;
@@ -784,37 +823,50 @@ $("#wizardBtn").onclick = () => openWizard();
 $("#resetLauncher").onclick = async () => { if (await confirmBox({ title: "Reset the launcher?", body: "Theme, update and window settings go back to defaults. Profiles, saves, game settings and the disc image are not touched.", ok: "Reset launcher" })) { S.theme = "system"; S.reduce = false; S.channel = "stable"; S.checkAtStart = true; S.collapsed = false; save(); renderAll(); toast("Launcher settings reset.", "ok"); } };
 
 /* ---------------- updater ---------------- */
-let upState = "idle", upTimer = 0;
-const NEXT = "1.3";
+/* Looks at the project's GitHub releases (tags v1.2, v1.2.3, optionally with H1). Stable takes full releases only,
+   Unstable pre-releases too. A newer one opens its download page; installing it for the player comes later. */
+const RELEASES = "https://api.github.com/repos/SSH-Kitty/CurseOfTheWere-Rabbit-Recomp/releases?per_page=30";
+let upState = "idle", upInfo = null;
+const verKey = v => { const m = /^v?(\d+)\.(\d+)(?:\.(\d+))?(?:H(\d+))?$/i.exec(String(v).trim()); return m ? m.slice(1).map(n => +(n || 0)) : null; };
+const newer = (a, b) => { for (let i = 0; i < 4; i++) if (a[i] !== b[i]) return a[i] > b[i]; return false; };
 function renderUpdate() {
   const pop = $("#updatePop");
   const head = `<div class="row" style="justify-content:space-between"><h3>Updates</h3><span class="chip ${S.channel === "unstable" ? "warn" : "info"}">${S.channel === "unstable" ? "Unstable" : "Stable"}</span></div>`;
   if (upState === "checking") pop.innerHTML = head + `<div class="row"><div class="spinner"></div><span>Checking GitHub for a new version…</span></div>`;
-  else if (upState === "available") pop.innerHTML = head + `<p>Version <b>v${NEXT}</b> is out. You have v${version}.</p>
-    <div class="notes scroll"><ul><li>Point-and-click in the game's menus</li><li>Fixes the streaks in the street level on Linux</li><li>Faster first-start build</li></ul></div>
-    <div class="row" style="justify-content:flex-end"><button class="btn ghost sm" data-later>Later</button><button class="btn cheese sm" data-dl ${running ? 'disabled title="Close the game to update"' : ""}><svg><use href="#i-download"/></svg>Download and install</button></div>
-    ${running ? '<p class="faint" style="font-size:12.5px">Close the game to update.</p>' : ""}`;
-  else if (upState === "downloading") pop.innerHTML = head + `<div class="row" style="justify-content:space-between;font-weight:700"><span>Downloading v${NEXT}</span><span class="mono" id="upPct">0%</span></div><div class="bar"><i id="upBar"></i></div><div class="faint mono" id="upMb">0 / 118 MB</div><button class="btn ghost sm" data-cancel style="align-self:flex-end">Cancel</button>`;
-  else if (upState === "verifying") pop.innerHTML = head + `<div class="row"><div class="spinner"></div><span>Checking the download's signature…</span></div>`;
-  else if (upState === "restarting") pop.innerHTML = head + `<div class="alert ok"><svg><use href="#i-check"/></svg><div><b>Verified</b><span class="muted">Closing and opening v${NEXT}…</span></div></div>`;
-  else if (upState === "current") pop.innerHTML = head + `<div class="alert ok"><svg><use href="#i-check"/></svg><div><b>You're up to date</b><span class="muted">v${version} is the newest ${S.channel} version.</span></div></div>`;
+  else if (upState === "available") {
+    const notes = (upInfo.notes || "").split("\n").map(l => l.trim()).filter(l => /^[-*] /.test(l)).slice(0, 8)
+      .map(l => `<li>${esc(l.slice(2).replace(/\*\*|`/g, "").replace(/ — .*/, ""))}</li>`).join("");
+    pop.innerHTML = head + `<p>Version <b>${esc(upInfo.tag)}</b> is out${upInfo.pre ? " (test build)" : ""}. You have v${version}.</p>
+    ${notes ? `<div class="notes scroll"><ul>${notes}</ul></div>` : ""}
+    <div class="row" style="justify-content:flex-end"><button class="btn ghost sm" data-later>Later</button><button class="btn cheese sm" data-dl><svg><use href="#i-download"/></svg>Open the download page</button></div>
+    <p class="faint" style="font-size:12.5px">Download the new version there and replace this one. Your profiles, saves and settings stay.</p>`;
+  }
+  else if (upState === "current") pop.innerHTML = head + `<div class="alert ok"><svg><use href="#i-check"/></svg><div><b>You're up to date</b><span class="muted">v${version} is the newest ${esc(S.channel)} version.</span></div></div>`;
   else if (upState === "offline") pop.innerHTML = head + `<div class="alert"><svg><use href="#i-alert"/></svg><div><b>Couldn't reach GitHub</b><span class="muted">Check your internet connection, then try again.</span></div></div><button class="btn ghost sm" data-retry style="align-self:flex-end">Try again</button>`;
   const q = s => pop.querySelector(s);
   q("[data-later]") && (q("[data-later]").onclick = () => pop.hidden = true);
   q("[data-retry]") && (q("[data-retry]").onclick = () => checkUpdate());
-  q("[data-cancel]") && (q("[data-cancel]").onclick = () => { clearInterval(upTimer); upState = "available"; renderUpdate(); toast("Download cancelled."); });
-  q("[data-dl]") && (q("[data-dl]").onclick = () => {
-    upState = "downloading"; renderUpdate(); let p = 0;
-    upTimer = setInterval(() => {
-      p = Math.min(100, p + 1 + Math.random() * 3); $("#upBar").style.width = p + "%"; $("#upPct").textContent = Math.floor(p) + "%"; $("#upMb").textContent = Math.round(p * 1.18) + " / 118 MB";
-      if (p >= 100) { clearInterval(upTimer); upState = "verifying"; renderUpdate(); setTimeout(() => { upState = "restarting"; renderUpdate(); setTimeout(() => {
-        version = NEXT; $("#verTxt").textContent = "v" + version; $("#aboutVer").textContent = "v" + version; $("#upDot").hidden = true; upState = "current"; $("#updatePop").hidden = true;
-        document.body.animate([{ opacity: 1 }, { opacity: 0 }, { opacity: 1 }], { duration: 900 }); renderAll(); toast("Updated to v" + version + ".", "ok"); }, 1600); }, 1100); }
-    }, 60);
-  });
+  q("[data-dl]") && (q("[data-dl]").onclick = () => { API ? API.openUrl(upInfo.url).catch(apiErr) : toast("In the app this opens " + upInfo.url); pop.hidden = true; });
 }
-function checkUpdate() { upState = "checking"; renderUpdate(); setTimeout(() => { upState = version === NEXT ? "current" : "available"; renderUpdate(); }, 1100); }
-$("#versionBtn").onclick = e => { e.stopPropagation(); const pop = $("#updatePop"); if (!pop.hidden) { pop.hidden = true; return; } pop.hidden = false; if (upState !== "downloading" && upState !== "verifying") checkUpdate(); };
+async function checkUpdate(quiet) {
+  if (!quiet) { upState = "checking"; renderUpdate(); }
+  try {
+    // a stalled connection ends as "offline" instead of leaving the check spinning
+    const r = await fetch(RELEASES, { headers: { Accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error("GitHub answered " + r.status);
+    const mine = verKey(version);
+    let best = null;
+    for (const x of await r.json()) {
+      const k = verKey(x.tag_name);
+      if (!k || x.draft || (x.prerelease && S.channel !== "unstable")) continue;
+      if (newer(k, mine) && (!best || newer(k, best.k))) best = { k, tag: x.tag_name, url: x.html_url, notes: x.body || "", pre: x.prerelease };
+    }
+    upInfo = best; upState = best ? "available" : "current";
+  } catch (e) { upState = "offline"; dlog("update check failed: " + e, "w"); }
+  $("#upDot").hidden = upState !== "available";
+  if (!quiet || !$("#updatePop").hidden) renderUpdate();
+}
+$("#versionBtn").onclick = e => { e.stopPropagation(); const pop = $("#updatePop"); if (!pop.hidden) { pop.hidden = true; return; } pop.hidden = false; checkUpdate(); };
 
 /* ---------------- wizard ---------------- */
 const WZ = ["Welcome", "Legal", "Data folder", "Disc image", "Display", "Controls", "Run mode", "Build", "Done"];
@@ -840,7 +892,7 @@ function openWizard() {
     if (step === 0) b.innerHTML = `<div class="row" style="gap:24px;flex-wrap:nowrap"><svg viewBox="0 0 200 206" style="width:130px;flex:none;filter:drop-shadow(0 8px 10px rgba(0,0,0,.35))" aria-hidden="true"><use href="#bunny"/></svg>
       <div><h1>Welcome to Curse of the Were-Rabbit Recompiled</h1><p class="muted" style="margin-top:10px;max-width:56ch">The original Xbox game, rebuilt to run natively on your PC, with modern resolutions, widescreen, keyboard and mouse, and HD texture packs.</p>
       <p class="muted" style="margin-top:8px;max-width:56ch">Setup takes about five minutes. You'll add your own disc image, choose your display and controls, and the game is then built for your PC.</p></div></div>
-      <div class="ready"><span class="avatar">${esc(prof().name[0].toUpperCase())}</span><div style="min-width:0"><div class="row" style="gap:10px"><span class="nm">${esc(prof().name)}</span><span class="chip info">Your profile</span></div>
+      <div class="ready"><span class="avatar">${esc(initial(prof().name))}</span><div style="min-width:0"><div class="row" style="gap:10px"><span class="nm">${esc(prof().name)}</span><span class="chip info">Your profile</span></div>
       <p>Your saves and settings are kept here. You can add more profiles at any time from the Profiles page.</p></div></div>`
       + (S.oldSaves ? `<div class="alert ok" id="wzOld"><svg><use href="#i-download"/></svg><div style="flex:1"><b>Saves from the earlier version found</b><span class="muted">${S.oldSaves.saves} save${S.oldSaves.saves > 1 ? "s" : ""} in <span class="mono">${esc(S.oldSaves.path)}</span>. Bring them into ${esc(prof().name)} so you carry on where you left off. The originals stay where they are.</span>
         <div class="row" style="margin-top:10px"><button class="btn cheese sm" id="wzImport">${S.oldSavesDone ? "Imported" : "Bring my saves"}</button><button class="btn ghost sm" id="wzBring" title="Pick the folder the earlier version ran from">Settings and HD textures…</button></div></div></div>` : "");
@@ -1082,7 +1134,8 @@ applyTheme = () => { _applyTheme(); applyWeather(); updLogo(); };
 const WXS = ["auto", "clear", "cloudy", "rain", "storm", "snow", "windy"];
 const pxWxLbl = () => $("#pxWx").textContent = "Weather: " + ((S.wx || "auto") === "auto" ? "forecast (" + WX_LABEL[weatherNow().type].toLowerCase() + ")" : WX_LABEL[curWeather().type].toLowerCase());
 $("#pxWx").onclick = () => { const ok = ["auto", ...WX_ALLOWED[curSeason()]]; let i = ok.indexOf(S.wx || "auto"); S.wx = ok[(i + 1) % ok.length]; save(); applyWeather(); pxWxLbl(); };
-setInterval(pxWxLbl, 5000); pxWxLbl();
+if (!API) setInterval(pxWxLbl, 5000);
+pxWxLbl();
 setInterval(applyWeather, 60000);
 
 /* ---------------- background fit: never cut the garden ---------------- */
@@ -1092,11 +1145,14 @@ addEventListener("resize", fitGarden); fitGarden();
 /* ---------------- performance: pause the garden when nobody sees it ---------------- */
 let appFocused = true;
 function updatePause() {
-  // In the app, Tauri focus / minimise events feed appFocused; the browser preview uses page visibility.
+  // minimised or hidden: page visibility; behind other windows: focus and blur below
   const off = running || document.hidden || !appFocused || S.anim === false || S.reduce;
   $(".scene").classList.toggle("paused", off);
 }
 document.addEventListener("visibilitychange", () => { updatePause(); if (document.hidden) leaveStandby(); });
+// the webview's window events follow the launcher window's focus
+addEventListener("focus", () => { appFocused = true; updatePause(); });
+addEventListener("blur", () => { appFocused = false; updatePause(); });
 $("#animSw").onchange = e => { S.anim = e.target.checked; save(); updatePause(); };
 
 /* ---------------- standby ---------------- */
@@ -1118,7 +1174,9 @@ function activity(e) {
   }
   resetIdle();
 }
-["mousemove", "mousedown", "keydown", "wheel", "touchstart"].forEach(t => document.addEventListener(t, activity, { capture: true, passive: false }));
+// only the presses may need preventDefault (the waking input does nothing else); moves and wheels stay passive
+["mousedown", "keydown", "touchstart"].forEach(t => document.addEventListener(t, activity, { capture: true, passive: false }));
+["mousemove", "wheel"].forEach(t => document.addEventListener(t, activity, { capture: true, passive: true }));
 document.addEventListener("click", e => { if (swallowClick) { swallowClick = false; e.preventDefault(); e.stopPropagation(); } }, true);
 setInterval(() => { if (document.body.classList.contains("standby")) sbClock(); }, 10000);
 $("#sbSel").onchange = e => { S.standbyMin = +e.target.value; save(); resetIdle(); toast(S.standbyMin ? `Standby after ${S.standbyMin} minute${S.standbyMin > 1 ? "s" : ""} without input.` : "Standby is off.", "ok"); };
@@ -1137,7 +1195,7 @@ function dlog(msg, lvl = "i") {
 const _toast = toast;
 toast = (m, k = "") => { dlog("toast: " + m, k === "bad" ? "w" : "i"); _toast(m, k); };
 const ENV = [
-  ["XBE_CAPTURE_DIR=captures", "F3 saves a full frame capture (every draw, texture and render target) to captures/"],
+  ["XBE_CAPTURE_DIR=captures", "F11 saves a full frame capture (every draw, texture and render target) to captures/"],
   ["XBE_CAPTURE_EACH=1", "A capture also saves the picture after every draw (needs the line above)"],
   ["XBE_PERF=1", "Writes frame timing to the game log every second"],
   ["XBE_SYNC_RENDER=1", "Draws on the game thread instead of the render thread (slower; rules out timing bugs)"],
@@ -1186,7 +1244,9 @@ $("#dvCopyLog").onclick = () => copyText(LOG.map(l => `${l.t} ${l.lvl === "w" ? 
 function renderState() { $("#dvState").textContent = JSON.stringify(S, (k, v) => k === "backups" ? `[${v.length} backups]` : v, 2); }
 $("#dvCopyState").onclick = () => copyText(JSON.stringify(S, null, 2)).then(ok => ok && toast("State copied.", "ok"));
 $("#dvWipe").onclick = async () => {
-  if (!await confirmBox({ title: "Reset everything?", body: "Deletes every profile, its saves and backups, all settings and the disc image record, then starts setup again. This can't be undone.", ok: "Reset everything" })) return;
+  // what it really does: the launcher's own choices are kept in this window, the rest is in the data folder
+  const body = API ? "The launcher forgets its own choices (theme, run mode, developer options) and starts setup again. Profiles, saves and the disc image stay in the data folder." : "Deletes every profile, its saves and backups, all settings and the disc image record, then starts setup again. This can't be undone.";
+  if (!await confirmBox({ title: "Reset everything?", body, ok: "Reset everything" })) return;
   try { localStorage.removeItem("cotwr.state"); } catch {}
   location.reload();
 };
@@ -1235,7 +1295,7 @@ $$("[data-dv]").forEach(b => b.onclick = () => {
   if (a === "standby") setTimeout(enterStandby, 50);
   if (a === "skipsetup") { const sk = $("#wzDevSkip"); if (sk) sk.click(); else toast("Setup isn't open. Use First-start setup to open it.", "bad"); }
   if (a === "peek") { $("#pxPeek").click(); setTimeout(() => document.body.classList.contains("peek") && $("#pxPeek").click(), 8000); }
-  if (a === "update") { $("#updatePop").hidden = false; upState = "available"; renderUpdate(); }
+  if (a === "update") { $("#updatePop").hidden = false; upInfo = { tag: "v9.9", url: "https://github.com/SSH-Kitty/CurseOfTheWere-Rabbit-Recomp/releases", notes: "- **Sample** — what a new version looks like" }; upState = "available"; renderUpdate(); }
   if (a === "offline") { $("#updatePop").hidden = false; upState = "offline"; renderUpdate(); }
 });
 $("#dvSkipSetup").onchange = e => { S.devSkipSetup = e.target.checked; save(); dlog("skip setup on start: " + (S.devSkipSetup ? "on" : "off")); };
@@ -1244,7 +1304,7 @@ devApply();
 
 /* ---------------- developer tools: game side ---------------- */
 const GLOG = [];
-const GL_SAMPLE = ["Game: default.xbe in <data>/assets/game.iso, sha1 f0d1b278...", "Renderer: Vulkan on AMD Radeon RX 6800 XT (RADV)", "Audio: SDL3 stream 48000 Hz, 6 channels",
+const GL_SAMPLE = ["Game: default.xbe in <data>/assets/game.iso, sha1 f0d1b278...", "Renderer: Vulkan on an example graphics card", "Audio: SDL3 stream 48000 Hz, 6 channels",
   "Texture pack: HD, 2124 replacements", "Shader cache: 110 loaded, 0 compiled", "Save: GAME.SAV written (slot 1)", "Discord: connected", "perf: 60.0 fps, host 5.6 ms, assemble 1.4 ms",
   "warn: occlusion query result arrived a frame late", "perf: 59.9 fps, host 5.8 ms, assemble 1.5 ms"];
 let glTimer = 0;
@@ -1257,12 +1317,13 @@ function renderGL() {
 }
 $("#glSearch").addEventListener("input", renderGL);
 $("#glCopy").onclick = () => copyText(GLOG.map(l => l.t + " " + l.line).join("\n")).then(ok => ok && toast("Game log copied.", "ok"));
+// the prototype's pretend game log; the real app has no log feed here yet, and must not show made-up lines
 const _start = startGame, _stop = stopGame;
-startGame = () => { _start(); GLOG.length = 0; let i = 0; clearInterval(glTimer); glTimer = setInterval(() => glPush(GL_SAMPLE[Math.min(i++, GL_SAMPLE.length - 1)]), 1200); };
-stopGame = (crash) => { clearInterval(glTimer); if (crash === "segv") { glPush("error: signal 11 at 0x7f3a2c41d0e0 (guest 0025D6AD)"); glPush("error:   guest stack: 0025D6AD 0025FB50 000C98C0"); } else if (running) glPush("Exit (0)"); _stop(crash); };
+if (!API) startGame = () => { _start(); GLOG.length = 0; let i = 0; clearInterval(glTimer); glTimer = setInterval(() => glPush(GL_SAMPLE[Math.min(i++, GL_SAMPLE.length - 1)]), 1200); };
+if (!API) stopGame = (crash) => { clearInterval(glTimer); if (crash === "segv") { glPush("error: signal 11 at 0x7f3a2c41d0e0 (guest 0025D6AD)"); glPush("error:   guest stack: 0025D6AD 0025FB50 000C98C0"); } else if (running) glPush("Exit (0)"); _stop(crash); };
 
-const SYS = [["Launcher", "v" + version + " (" + (S.channel || "stable") + ")"], ["Game runtime", "v1.2, built 2026-12-10"], ["System", "CachyOS Linux, kernel 7.3.4"], ["Desktop", "KDE Plasma 6, Wayland"],
-  ["Processor", "AMD Ryzen 9 5900X, 12 cores"], ["Memory", "32 GB"], ["Graphics", "AMD Radeon RX 6800 XT, Mesa 26.0 (RADV)"], ["Vulkan", "1.4.309"], ["Proton found", "GE-Proton10-25, proton-cachyos 10.0, Proton 10.0"], ["Free space", "182 GB in the data folder"]];
+const SYS = [["Launcher", "v" + version + " (" + (S.channel || "stable") + ")"], ["Game runtime", "v1.2, built 2026-12-10"], ["System", "Example Linux"], ["Desktop", "Example desktop, Wayland"],
+  ["Processor", "Example 8-core processor"], ["Memory", "16 GB"], ["Graphics", "Example graphics card"], ["Vulkan", "1.4"], ["Proton found", "GE-Proton, Proton"], ["Free space", "100 GB in the data folder"]];
 function renderSys() { $("#siTable").innerHTML = SYS.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join(""); }
 $("#siCopy").onclick = () => copyText(SYS.map(([k, v]) => k + ": " + v).join("\n")).then(ok => ok && toast("System info copied.", "ok"));
 
@@ -1301,23 +1362,21 @@ function renderCaptures() {
 
 $("#utRun").onclick = () => {
   const v = $("#utVer").value.trim();
-  if (!/^v?\d+(\.\d+){1,2}(H\d+)?$/.test(v)) return toast("Use a version like v1.1 or v1.1.2.", "bad");
-  dlog(`update test: source ${$("#utSrc").value}, installed ${v}, signature ${$("#utSig").value}`, "w");
+  if (!verKey(v)) return toast("Use a version like v1.1 or v1.1.2.", "bad");
+  dlog("update test: pretending to be " + v, "w");
   version = v.replace(/^v/, ""); $("#verTxt").textContent = "v" + version;
-  $("#updatePop").hidden = false; upState = "checking"; renderUpdate();
-  setTimeout(() => {
-    upState = "available"; renderUpdate();
-    if ($("#utSig").value === "bad") {
-      const dl = $("#updatePop [data-dl]"); if (dl) dl.addEventListener("click", () => setTimeout(() => {
-        clearInterval(upTimer); upState = "idle";
-        $("#updatePop").innerHTML = `<h3>Updates</h3><div class="alert"><svg><use href="#i-alert"/></svg><div><b>Update refused</b><span class="muted">The download's signature doesn't match the project's key, so it may have been changed by someone else. It was deleted and nothing was installed.</span></div></div>`;
-        dlog("update test: bad signature refused", "w");
-      }, 1500), { capture: true });
-    }
-  }, 900);
+  $("#updatePop").hidden = false; checkUpdate();
 };
 const _renderDev = renderDev;
 renderDev = () => { _renderDev(); renderGL(); renderSys(); renderCaptures(); $("#trRen").value = S.nextRenderer || ""; };
+
+/* tools the prototype only pretends to have: in the real app they say so instead of showing made-up results */
+if (API) {
+  const notYet = () => toast("That isn't in this version of the launcher yet.", "bad");
+  for (const id of ["#clearShaders", "#reverifyBtn", "#shortcutBtn", "#brMake", "#icRun", "#trSecond"]) { const b = $(id); if (b) b.onclick = notYet; }
+  SYS.length = 0; SYS.push(["Launcher", "v" + version + " (" + (S.channel || "stable") + ")"], ["Platform", onWindows ? "Windows" : "Linux"], ["Details", "Not in this version of the launcher yet"]);
+  renderCaptures = () => { $("#fcGrid").innerHTML = `<p class="muted">Frame captures aren't listed in this version yet. Use Open folder: captures.</p>`; };
+}
 
 /* ---------------- keyboard ---------------- */
 document.addEventListener("keydown", e => {
@@ -1343,13 +1402,16 @@ document.addEventListener("keydown", e => {
 
 /* ---------------- boot ---------------- */
 function renderAll() {
-  const p = prof(); $("#pName").textContent = p.name; $("#pAv").textContent = p.name[0].toUpperCase();
+  const p = prof(); $("#pName").textContent = p.name; $("#pAv").textContent = initial(p.name);
   $("#app").classList.toggle("collapsed", !!S.collapsed);
   $("#chanSel").value = S.channel; $("#upSw").checked = S.checkAtStart; $("#protonSel").innerHTML = protonOptions(S.proton); ddSync($("#protonSel")); $("#runSel").value = S.runMode; $("#runSel").closest(".set").hidden = onWindows; $("#protonRow").hidden = onWindows || S.runMode !== "proton";
-  $("#upDot").hidden = !S.checkAtStart || version === NEXT;
+  $("#verTxt").textContent = $("#aboutVer").textContent = "v" + version;
+  $("#upDot").hidden = upState !== "available";
   applyTheme(); renderDash(); renderInstall(); renderCfg(); renderProfiles(); renderUpdate();
 }
 renderAll();
+// once per start: renderAll runs after every change, and GitHub allows 60 unauthenticated checks an hour
+if (S.checkAtStart) checkUpdate(true);
 go(location.hash.slice(1) || S.page || "dashboard", false);
 if (S.firstRun && S.dev && S.devSkipSetup) { S.firstRun = false; S.installed = S.built = true; if (!S.iso.name) S.iso = { name: "Wallace & Gromit - The Curse of the Were-Rabbit (USA).iso", size: "7.3 GB" }; save(); renderAll(); }
 else if (S.firstRun) setTimeout(openWizard, 400);

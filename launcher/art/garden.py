@@ -3,7 +3,7 @@
 Shapes take colour tokens written as {name}. For the live HTML they become CSS variables (style="fill:var(--name)"),
 so the time of day changes by swapping variables; for checking, still PNGs are rendered with the tokens filled in.
 Night sky = the 'Cheese Moon C' sky (violet gradient, Milky Way, stars) without Earth or cheese."""
-import math, random, re, subprocess, pathlib, colorsys
+import math, random, re, subprocess, pathlib
 
 W, H = 1920, 1080
 OUT = pathlib.Path(__file__).parent
@@ -128,13 +128,13 @@ def wall(y, x0, x1, h=180):
     return f'<rect x="{x0}" y="{y - h}" width="{x1 - x0}" height="{h}" fill="{{brick}}"/><path d="{lines}{verts}" stroke="{{mortar}}" stroke-width="2.4" opacity=".55"/>{cap}'
 
 def tree(x, y, s=1, apples=True):
-    can = (f'<circle cx="0" cy="-250" r="120" fill="{{lf3}}"/><circle cx="-95" cy="-200" r="92" fill="{{lf3}}"/><circle cx="95" cy="-205" r="96" fill="{{lf4}}"/>'
-           f'<circle cx="-40" cy="-300" r="90" fill="{{lf2}}"/><circle cx="55" cy="-310" r="80" fill="{{lf2}}"/><circle cx="-110" cy="-260" r="60" fill="{{lf2}}"/>'
-           f'<circle cx="10" cy="-340" r="60" fill="{{lf1}}"/><circle cx="-70" cy="-330" r="40" fill="{{lf1}}"/>')
+    can = ('<circle cx="0" cy="-250" r="120" fill="{lf3}"/><circle cx="-95" cy="-200" r="92" fill="{lf3}"/><circle cx="95" cy="-205" r="96" fill="{lf4}"/>'
+           '<circle cx="-40" cy="-300" r="90" fill="{lf2}"/><circle cx="55" cy="-310" r="80" fill="{lf2}"/><circle cx="-110" cy="-260" r="60" fill="{lf2}"/>'
+           '<circle cx="10" cy="-340" r="60" fill="{lf1}"/><circle cx="-70" cy="-330" r="40" fill="{lf1}"/>')
     if apples:
         r = random.Random(int(x))
         can += "".join(f'<circle cx="{r.uniform(-140, 140):.0f}" cy="{r.uniform(-360, -170):.0f}" r="9" fill="{{apple}}"/>' for _ in range(14))
-    trunk = f'<path d="M-24 0 C -18 -80 -30 -150 -8 -210 L 14 -210 C 30 -150 20 -80 26 0 Z" fill="{{bark}}"/><path d="M0 -160 C 30 -190 50 -200 70 -230" stroke="{{bark}}" stroke-width="16" fill="none" stroke-linecap="round"/>'
+    trunk = '<path d="M-24 0 C -18 -80 -30 -150 -8 -210 L 14 -210 C 30 -150 20 -80 26 0 Z" fill="{bark}"/><path d="M0 -160 C 30 -190 50 -200 70 -230" stroke="{bark}" stroke-width="16" fill="none" stroke-linecap="round"/>'
     return f'<g transform="translate({x} {y}) scale({s})"><ellipse cx="0" cy="4" rx="130" ry="18" fill="{{shadow}}" opacity=".25"/>{trunk}{sway(can, 0, 0, 1.2, 6.5, "sws")}</g>'
 
 def shed(x, y, s=1):
@@ -148,7 +148,7 @@ def shed(x, y, s=1):
 
 def greenhouse(x, y, w=260, h=170):
     bars = "".join(f'<path d="M{bx} 0 V-{h}" stroke="{{frame}}" stroke-width="4"/>' for bx in range(0, w + 1, w // 6))
-    plants = "".join(sway(f'<path d="M0 0 V-60" stroke="{{stem}}" stroke-width="4"/><circle cx="-10" cy="-40" r="12" fill="{{lf2}}"/><circle cx="10" cy="-55" r="12" fill="{{lf2}}"/><circle cx="6" cy="-30" r="7" fill="{{apple}}"/>', px, -10, 1.5, 5)
+    plants = "".join(sway('<path d="M0 0 V-60" stroke="{stem}" stroke-width="4"/><circle cx="-10" cy="-40" r="12" fill="{lf2}"/><circle cx="10" cy="-55" r="12" fill="{lf2}"/><circle cx="6" cy="-30" r="7" fill="{apple}"/>', px, -10, 1.5, 5)
                      for px in range(30, w, 46))
     return (f'<g transform="translate({x} {y})"><rect x="0" y="-{h}" width="{w}" height="{h}" fill="{{glass}}" opacity=".55"/>{plants}'
             f'<path d="M-10 -{h} L{w / 2} -{h + 70} L{w + 10} -{h}" fill="{{glass}}" opacity=".6"/>{bars}'
@@ -198,19 +198,19 @@ def daisies(x0, x1, y, n, seed):
                         r.uniform(x0, x1), y + r.uniform(-6, 6), 4, 3.2) for hh in [r.uniform(20, 46) for _ in range(n)])
 
 def pumpkin(x, y, s=1, rosette=False):
-    body = (f'<ellipse cx="0" cy="4" rx="150" ry="22" fill="{{shadow}}" opacity=".3"/>'
-            f'<ellipse cx="-78" cy="-70" rx="62" ry="72" fill="{{pump3}}"/><ellipse cx="78" cy="-70" rx="62" ry="72" fill="{{pump3}}"/>'
-            f'<ellipse cx="-44" cy="-76" rx="64" ry="80" fill="{{pump2}}"/><ellipse cx="44" cy="-76" rx="64" ry="80" fill="{{pump2}}"/>'
-            f'<ellipse cx="0" cy="-80" rx="58" ry="84" fill="{{pump1}}"/><ellipse cx="-20" cy="-118" rx="20" ry="28" fill="#ffffff" opacity=".16"/>'
-            f'<path d="M-4 -158 q4 -30 18 -38 l8 8 q-12 8 -12 32 Z" fill="{{pumpS}}"/>')
-    vine = (f'<path d="M14 -150 q60 -30 100 10 q20 20 60 6" stroke="{{lf3}}" stroke-width="6" fill="none"/>')
-    leaves = (sway(f'<path d="M0 0 q-50 -10 -60 -50 q30 -40 70 -14 q30 -36 56 0 q-4 44 -66 64 Z" fill="{{lf3}}"/><path d="M0 0 l-30 -40 M0 0 l30 -40" stroke="{{lf2}}" stroke-width="3"/>', 170, -8, 2.5, 3.8)
-              + sway(f'<path d="M0 0 q-50 -10 -60 -50 q30 -40 70 -14 q30 -36 56 0 q-4 44 -66 64 Z" fill="{{lf2}}"/>', -180, -4, 2.5, 4.1))
+    body = ('<ellipse cx="0" cy="4" rx="150" ry="22" fill="{shadow}" opacity=".3"/>'
+            '<ellipse cx="-78" cy="-70" rx="62" ry="72" fill="{pump3}"/><ellipse cx="78" cy="-70" rx="62" ry="72" fill="{pump3}"/>'
+            '<ellipse cx="-44" cy="-76" rx="64" ry="80" fill="{pump2}"/><ellipse cx="44" cy="-76" rx="64" ry="80" fill="{pump2}"/>'
+            '<ellipse cx="0" cy="-80" rx="58" ry="84" fill="{pump1}"/><ellipse cx="-20" cy="-118" rx="20" ry="28" fill="#ffffff" opacity=".16"/>'
+            '<path d="M-4 -158 q4 -30 18 -38 l8 8 q-12 8 -12 32 Z" fill="{pumpS}"/>')
+    vine = ('<path d="M14 -150 q60 -30 100 10 q20 20 60 6" stroke="{lf3}" stroke-width="6" fill="none"/>')
+    leaves = (sway('<path d="M0 0 q-50 -10 -60 -50 q30 -40 70 -14 q30 -36 56 0 q-4 44 -66 64 Z" fill="{lf3}"/><path d="M0 0 l-30 -40 M0 0 l30 -40" stroke="{lf2}" stroke-width="3"/>', 170, -8, 2.5, 3.8)
+              + sway('<path d="M0 0 q-50 -10 -60 -50 q30 -40 70 -14 q30 -36 56 0 q-4 44 -66 64 Z" fill="{lf2}"/>', -180, -4, 2.5, 4.1))
     ros = ""
     if rosette:
-        ros = (f'<g transform="translate(40 -60)"><path d="M-10 10 L-22 60 L-10 52 L0 64 L4 14 Z M10 10 L22 60 L10 52 L0 64 L-4 14 Z" fill="{{ribbon}}"/>'
+        ros = ('<g transform="translate(40 -60)"><path d="M-10 10 L-22 60 L-10 52 L0 64 L4 14 Z M10 10 L22 60 L10 52 L0 64 L-4 14 Z" fill="{ribbon}"/>'
                + "".join(f'<circle cx="{24 * math.cos(a * math.pi / 6):.1f}" cy="{24 * math.sin(a * math.pi / 6):.1f}" r="9" fill="{{ribbon}}"/>' for a in range(12))
-               + f'<circle r="18" fill="{{ribbon2}}"/><text y="6" text-anchor="middle" font-family="Fredoka, sans-serif" font-weight="700" font-size="17" fill="#ffffff">1st</text></g>')
+               + '<circle r="18" fill="{ribbon2}"/><text y="6" text-anchor="middle" font-family="Fredoka, sans-serif" font-weight="700" font-size="17" fill="#ffffff">1st</text></g>')
     return f'<g transform="translate({x} {y}) scale({s})">{vine}{leaves}{body}{ros}</g>'
 
 def marrow(x, y, s=1, rot=-6):
@@ -233,7 +233,7 @@ def washing(x0, x1, y):
     return line + "".join(items)
 
 def lantern(x, y, post=True):
-    p = f'<rect x="-4" y="0" width="8" height="120" fill="{{woodD}}"/><path d="M-4 4 h34" stroke="{{woodD}}" stroke-width="6"/>' if post else ""
+    p = '<rect x="-4" y="0" width="8" height="120" fill="{woodD}"/><path d="M-4 4 h34" stroke="{woodD}" stroke-width="6"/>' if post else ""
     hx_ = 30 if post else 0
     return (f'<g transform="translate({x} {y})">{p}<g transform="translate({hx_} 6)"><g class="lsw"><path d="M0 0 V12" stroke="{{metal}}" stroke-width="2"/><rect x="-12" y="12" width="24" height="34" rx="5" fill="{{lamp}}"/>'
             f'<rect x="-15" y="8" width="30" height="7" rx="2" fill="{{felt}}"/><rect x="-15" y="44" width="30" height="6" rx="2" fill="{{felt}}"/></g>'
@@ -272,7 +272,7 @@ def blowing():
 
 def fireflies(x0, x1, y0, y1, n, seed):
     r = random.Random(seed)
-    return f'<g opacity="{{lightA}}">' + "".join(f'<g transform="translate({r.uniform(x0, x1):.0f} {r.uniform(y0, y1):.0f})"><g class="ff" style="--dl:-{r.uniform(0, 6):.1f}s"><circle r="10" fill="url(#PIDglow)"/><circle r="2.6" fill="#fff6c0"/></g></g>' for _ in range(n)) + "</g>"
+    return '<g opacity="{lightA}">' + "".join(f'<g transform="translate({r.uniform(x0, x1):.0f} {r.uniform(y0, y1):.0f})"><g class="ff" style="--dl:-{r.uniform(0, 6):.1f}s"><circle r="10" fill="url(#PIDglow)"/><circle r="2.6" fill="#fff6c0"/></g></g>' for _ in range(n)) + "</g>"
 
 def bunting(x0, x1, y):
     cols = ["bunt1", "bunt2", "bunt3"]
@@ -304,7 +304,7 @@ def g1():  # Terrace back garden
     return b
 
 def g2():  # Show veg plot (giant vegetable competition prep)
-    b = [hills(540, [40, 18], 21, "h1"), hills(600, [30, 14], 22, "h2"), f'<rect x="-20" y="560" width="1960" height="90" fill="{{hedge}}"/>',
+    b = [hills(540, [40, 18], 21, "h1"), hills(600, [30, 14], 22, "h2"), '<rect x="-20" y="560" width="1960" height="90" fill="{hedge}"/>',
          "".join(f'<circle cx="{x}" cy="{560 + (x * 7) % 24}" r="{40 + (x * 13) % 20}" fill="{{hedge2}}"/>' for x in range(0, 1960, 70)), lawn(640)]
     b += [greenhouse(1480, 700, 300, 180), shed(220, 700, .95), bunting(120, 1100, 600)]
     b += [veg_bed(160, 800, 520, "car", 6), veg_bed(760, 800, 420, "leek", 7), veg_bed(1240, 800, 220, "cab", 8)]
@@ -315,14 +315,14 @@ def g2():  # Show veg plot (giant vegetable competition prep)
 
 def g3():  # Cottage garden
     b = [hills(520, [44, 20], 31, "h1"), hills(600, [30, 12], 32, "h2"),
-         f'<g transform="translate(1700 560)"><rect x="-20" y="-120" width="40" height="120" fill="{{stone}}"/><path d="M-26 -120 L0 -230 L26 -120 Z" fill="{{slate}}"/></g>',
-         f'<rect x="-20" y="610" width="1960" height="14" fill="{{frame}}"/>' + "".join(f'<path d="M{x} 660 V600 l8 -12 l8 12 V660 Z" fill="{{frame}}"/>' for x in range(0, 1960, 34)), lawn(650)]
+         '<g transform="translate(1700 560)"><rect x="-20" y="-120" width="40" height="120" fill="{stone}"/><path d="M-26 -120 L0 -230 L26 -120 Z" fill="{slate}"/></g>',
+         '<rect x="-20" y="610" width="1960" height="14" fill="{frame}"/>' + "".join(f'<path d="M{x} 660 V600 l8 -12 l8 12 V660 Z" fill="{{frame}}"/>' for x in range(0, 1960, 34)), lawn(650)]
     # cottage wall with roses on the left
-    b += [f'<rect x="-20" y="300" width="300" height="420" fill="{{render}}"/><path d="M-30 306 L130 200 L300 306 Z" fill="{{slate}}"/><rect x="60" y="400" width="120" height="110" fill="{{win}}"/><path d="M120 400 V510 M60 455 H180" stroke="{{frame}}" stroke-width="6"/>'
-          f'<circle cx="120" cy="455" r="150" fill="url(#PIDglow)" opacity="{{lightA}}"/><rect x="190" y="560" width="70" height="160" fill="{{door2}}"/>',
-          "".join(sway(f'<circle r="16" fill="{{lf3}}"/><circle cx="6" cy="-4" r="7" fill="{{rose}}"/>', x, y, 2, 4) for x, y in [(30, 560), (70, 600), (20, 640), (250, 520), (270, 580), (240, 640), (40, 520), (280, 690)])]
+    b += ['<rect x="-20" y="300" width="300" height="420" fill="{render}"/><path d="M-30 306 L130 200 L300 306 Z" fill="{slate}"/><rect x="60" y="400" width="120" height="110" fill="{win}"/><path d="M120 400 V510 M60 455 H180" stroke="{frame}" stroke-width="6"/>'
+          '<circle cx="120" cy="455" r="150" fill="url(#PIDglow)" opacity="{lightA}"/><rect x="190" y="560" width="70" height="160" fill="{door2}"/>',
+          "".join(sway('<circle r="16" fill="{lf3}"/><circle cx="6" cy="-4" r="7" fill="{rose}"/>', x, y, 2, 4) for x, y in [(30, 560), (70, 600), (20, 640), (250, 520), (270, 580), (240, 640), (40, 520), (280, 690)])]
     b += [tree(1580, 720, 1.1), birdbath(1180, 830)]
-    b += [f'<path d="M640 1080 C 700 900 820 820 960 690 L1010 690 C 900 820 860 920 900 1080 Z" fill="{{path}}"/>']
+    b += ['<path d="M640 1080 C 700 900 820 820 960 690 L1010 690 C 900 820 860 920 900 1080 Z" fill="{path}"/>']
     b += [hollyhock(x, 700, 220 + (x * 7) % 60) for x in range(360, 620, 40)] + [lavender(x, 760) for x in range(340, 640, 60)]
     b += [sunflower(1350, 700, 300), sunflower(1420, 705, 260), hollyhock(1100, 690, 240)]
     b += [pumpkin(1500, 960, 1.0), cabbage_patch(1080, 1000), daisies(300, 1920, 1050, 40, 11), grass(0, 1920, 1078, 70, 12), lantern(990, 690, post=True)]
@@ -333,12 +333,12 @@ def cabbage_patch(x, y):
 
 def g4():  # Walled kitchen garden
     b = [hills(470, [30, 14], 41, "h1"), tree(300, 560, .9, False), tree(1650, 560, .85, False), wall(700, -20, 1960, 220)]
-    b += [f'<g transform="translate(960 700)"><path d="M-70 0 V-150 A70 70 0 0 1 70 -150 V0 Z" fill="{{door}}"/><path d="M-70 -150 A70 70 0 0 1 70 -150" stroke="{{stone2}}" stroke-width="10" fill="none"/>'
-          f'<path d="M-40 0 V-140 M0 0 V-160 M40 0 V-140" stroke="{{woodD}}" stroke-width="3" opacity=".6"/><circle cx="40" cy="-70" r="5" fill="{{metal}}"/></g>']
+    b += ['<g transform="translate(960 700)"><path d="M-70 0 V-150 A70 70 0 0 1 70 -150 V0 Z" fill="{door}"/><path d="M-70 -150 A70 70 0 0 1 70 -150" stroke="{stone2}" stroke-width="10" fill="none"/>'
+          '<path d="M-40 0 V-140 M0 0 V-160 M40 0 V-140" stroke="{woodD}" stroke-width="3" opacity=".6"/><circle cx="40" cy="-70" r="5" fill="{metal}"/></g>']
     # espalier on the wall
-    b += [sway(f'<path d="M0 0 V-180 M0 -50 H-120 M0 -50 H120 M0 -100 H-110 M0 -100 H110 M0 -150 H-90 M0 -150 H90" stroke="{{bark}}" stroke-width="8" fill="none"/>' + "".join(f'<circle cx="{x}" cy="{yy}" r="9" fill="{{lf2}}"/>' for x in range(-110, 120, 22) for yy in (-56, -106, -156) if abs(x) < 120 - (yy + 50) * -.2) + "".join(f'<circle cx="{x}" cy="{yy + 10}" r="7" fill="{{apple}}"/>' for x, yy in [(-80, -56), (60, -106), (-30, -156), (90, -56)]), 420, 700, .6, 6)]
+    b += [sway('<path d="M0 0 V-180 M0 -50 H-120 M0 -50 H120 M0 -100 H-110 M0 -100 H110 M0 -150 H-90 M0 -150 H90" stroke="{bark}" stroke-width="8" fill="none"/>' + "".join(f'<circle cx="{x}" cy="{yy}" r="9" fill="{{lf2}}"/>' for x in range(-110, 120, 22) for yy in (-56, -106, -156) if abs(x) < 120 - (yy + 50) * -.2) + "".join(f'<circle cx="{x}" cy="{yy + 10}" r="7" fill="{{apple}}"/>' for x, yy in [(-80, -56), (60, -106), (-30, -156), (90, -56)]), 420, 700, .6, 6)]
     b += [greenhouse(1300, 760, 360, 200), lawn(720)]
-    b += [f'<rect x="0" y="720" width="1920" height="360" fill="{{path}}" opacity=".0"/>', f'<path d="M880 1080 L930 720 L990 720 L1040 1080 Z" fill="{{path}}"/>']
+    b += ['<rect x="0" y="720" width="1920" height="360" fill="{path}" opacity=".0"/>', '<path d="M880 1080 L930 720 L990 720 L1040 1080 Z" fill="{path}"/>']
     b += [veg_bed(120, 840, 700, "cab", 13), veg_bed(1090, 840, 640, "leek", 14), veg_bed(120, 990, 700, "car", 15)]
     b += [pumpkin(1380, 1010, 1.15), marrow(1700, 1040, .75, 10), wheelbarrow(1820, 820), water_butt(1240, 760), lantern(860, 720), grass(0, 1920, 1078, 60, 16)]
     return b
@@ -346,11 +346,11 @@ def g4():  # Walled kitchen garden
 def g5():  # Allotment on a hillside
     b = [hills(500, [50, 24], 51, "h1"), hills(580, [40, 18], 52, "h2"), hills(660, [24, 12], 53, "h3")]
     b += [shed(1500, 670, .7), shed(180, 690, .8), water_butt(1720, 670), greenhouse(820, 670, 200, 130)]
-    b += [f'<path d="M0 760 Q960 700 1920 770 V1080 H0 Z" fill="{{grass1}}"/>', f'<path d="M900 1080 Q960 880 1000 700 L1040 700 Q1010 880 1060 1080 Z" fill="{{path}}"/>']
+    b += ['<path d="M0 760 Q960 700 1920 770 V1080 H0 Z" fill="{grass1}"/>', '<path d="M900 1080 Q960 880 1000 700 L1040 700 Q1010 880 1060 1080 Z" fill="{path}"/>']
     b += [bean_canes(520, 720, 230), bean_canes(620, 722, 240), bean_canes(1300, 720, 220)]
     b += [veg_bed(80, 860, 760, "car", 17), veg_bed(1120, 860, 700, "cab", 18), veg_bed(140, 1010, 640, "leek", 19)]
     # scarecrow
-    b += [sway(f'<path d="M0 0 V-200 M-70 -150 H70" stroke="{{woodD}}" stroke-width="10"/><path d="M-50 -160 H50 L40 -80 H-40 Z" fill="{{cloth3}}"/><circle cy="-200" r="26" fill="{{lamp}}"/><path d="M-36 -214 H36 L20 -234 H-20 Z" fill="{{felt}}"/><path d="M-50 -150 l-30 30 M50 -150 l30 30" stroke="{{sunP}}" stroke-width="4"/>', 1600, 830, .8, 5)]
+    b += [sway('<path d="M0 0 V-200 M-70 -150 H70" stroke="{woodD}" stroke-width="10"/><path d="M-50 -160 H50 L40 -80 H-40 Z" fill="{cloth3}"/><circle cy="-200" r="26" fill="{lamp}"/><path d="M-36 -214 H36 L20 -234 H-20 Z" fill="{felt}"/><path d="M-50 -150 l-30 30 M50 -150 l30 30" stroke="{sunP}" stroke-width="4"/>', 1600, 830, .8, 5)]
     b += [pumpkin(1300, 1010, 1.25, rosette=False), pumpkin(1620, 1040, .7), marrow(560, 1040, .9, -6), lantern(1060, 700), can_(1840, 1000), grass(0, 1920, 1078, 70, 20)]
     return b
 

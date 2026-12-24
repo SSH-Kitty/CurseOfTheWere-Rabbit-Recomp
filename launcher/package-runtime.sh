@@ -25,13 +25,15 @@ LLVM_WIN_SHA=89853ceeae5863c9e69b13576d0da910b586aff5b250a3a4c2951cd71b497158
 fetch() { # file sha256
     mkdir -p "$LLVM_CACHE"
     [ -f "$LLVM_CACHE/$1" ] || { curl -sSLf -o "$LLVM_CACHE/$1.part" "$LLVM_URL/$1"; mv "$LLVM_CACHE/$1.part" "$LLVM_CACHE/$1"; }
-    echo "$2  $LLVM_CACHE/$1" | sha256sum -c --quiet
+    # a bad download is removed, so the next run fetches it again instead of failing on it forever
+    echo "$2  $LLVM_CACHE/$1" | sha256sum -c --quiet || { rm -f "$LLVM_CACHE/$1"; exit 1; }
 }
 
 common() { # build dir, target dir
     mkdir -p "$2/compiler"
     cp -rL "$1/compiler/config" "$1/compiler/include" "$1/compiler/xdk" "$2/compiler/"
     cp "$root/LICENSE" "$root/sdk/THIRD_PARTY.txt" "$2/"
+    cp -r "$root/resources/ui" "$2/ui"  # the build window's fonts and pictures
 }
 
 tmp=$(mktemp -d)
@@ -80,7 +82,11 @@ windows() {
     fi
 }
 
-for t in ${*:-linux windows}; do $t; done
+none() { fetch $LLVM_LINUX $LLVM_LINUX_SHA; }
+[ $# -gt 0 ] || set -- linux windows
+for t in "$@"; do
+    case $t in linux|windows|none) "$t" ;; *) echo "usage: package-runtime.sh [linux] [windows]" >&2; exit 2 ;; esac
+done
 # a last look: nothing from the game may ever be in there
 if find "$here"/src-tauri/runtime* -iregex '.*\.\(iso\|xbe\|xbx\|fmv\|zap\|ovl\|xwb\)' -o -path '*/compiler/work*' | grep .; then
     echo "game files in the runtime package" >&2; exit 1

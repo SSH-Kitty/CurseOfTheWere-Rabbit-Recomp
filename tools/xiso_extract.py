@@ -23,15 +23,24 @@ def find_partition(f):
     raise ValueError("no XDVDFS volume found")
 
 
-def walk(f, part, sector, size, prefix=""):
+def walk(f, part, sector, size, prefix="", seen=None):
     """Yield (path, start_sector, size, is_dir) for one directory tree."""
     if size == 0:
         return
+    # a damaged or crafted image can point a folder at itself or an entry back up its own tree
+    seen = set() if seen is None else seen
+    if sector in seen or prefix.count("/") > 64:
+        raise ValueError(f"directory loop in image at {prefix or '/'}")
+    seen.add(sector)
     f.seek(part + sector * SECTOR)
     table = f.read(size)
-    stack = [0]
+    stack, visited = [0], set()
     while stack:
-        off = stack.pop() * 4
+        entry = stack.pop()
+        if entry in visited:
+            raise ValueError(f"entry loop in image at {prefix or '/'}")
+        visited.add(entry)
+        off = entry * 4
         left, right, start, length, attr, nlen = struct.unpack_from("<HHIIBB", table, off)
         name = table[off + 14:off + 14 + nlen].decode("latin-1")
         if name in ("", ".", "..") or "/" in name or "\\" in name:
@@ -40,7 +49,7 @@ def walk(f, part, sector, size, prefix=""):
         is_dir = bool(attr & 0x10)
         yield path, start, length, is_dir
         if is_dir:
-            yield from walk(f, part, start, length, path + "/")
+            yield from walk(f, part, start, length, path + "/", seen)
         for child in (left, right):
             if child not in (0, 0xFFFF):
                 stack.append(child)

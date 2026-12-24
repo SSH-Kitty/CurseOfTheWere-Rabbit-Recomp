@@ -39,7 +39,16 @@ pub struct CheckResult {
 
 impl CheckResult {
     fn fail(kind: &str, message: String, size: u64) -> Self {
-        CheckResult { kind: kind.into(), message, title: None, title_id: None, version: None, sha256: None, size, layout: None }
+        CheckResult {
+            kind: kind.into(),
+            message,
+            title: None,
+            title_id: None,
+            version: None,
+            sha256: None,
+            size,
+            layout: None,
+        }
     }
 }
 
@@ -58,7 +67,7 @@ struct Image {
 
 impl Image {
     fn read_at(&mut self, off: u64, buf: &mut [u8]) -> std::io::Result<bool> {
-        if off.checked_add(buf.len() as u64).map_or(true, |end| end > self.len) {
+        if off.checked_add(buf.len() as u64).is_none_or(|end| end > self.len) {
             return Ok(false);
         }
         self.f.seek(SeekFrom::Start(off))?;
@@ -99,7 +108,12 @@ impl Image {
             if name == "." || name == ".." || name.contains('/') || name.contains('\\') {
                 return Ok(None);
             }
-            out.push(Entry { name, sector: start, size: length, is_dir: attr & 0x10 != 0 });
+            out.push(Entry {
+                name,
+                sector: start,
+                size: length,
+                is_dir: attr & 0x10 != 0,
+            });
             for child in [left, right] {
                 if child != 0 && child != 0xFFFF {
                     stack.push(child as usize);
@@ -120,14 +134,26 @@ fn xbe_info(xbe: &[u8]) -> (Option<String>, Option<String>, Option<u32>) {
     if xbe.get(0..4) != Some(b"XBEH") {
         return (None, None, None);
     }
-    let (Some(base), Some(cert_addr)) = (rd(0x104), rd(0x118)) else { return (None, None, None) };
-    let Some(cert) = cert_addr.checked_sub(base).map(|c| c as usize) else { return (None, None, None) };
+    let (Some(base), Some(cert_addr)) = (rd(0x104), rd(0x118)) else {
+        return (None, None, None);
+    };
+    let Some(cert) = cert_addr.checked_sub(base).map(|c| c as usize) else {
+        return (None, None, None);
+    };
     let id = rd(cert + 8).map(|v| {
         let pub_ = [(v >> 24) as u8, (v >> 16) as u8];
-        if pub_.iter().all(|c| c.is_ascii_uppercase()) { format!("{}{}-{:03}", pub_[0] as char, pub_[1] as char, v & 0xffff) } else { format!("{v:08X}") }
+        if pub_.iter().all(|c| c.is_ascii_uppercase()) {
+            format!("{}{}-{:03}", pub_[0] as char, pub_[1] as char, v & 0xffff)
+        } else {
+            format!("{v:08X}")
+        }
     });
     let title = xbe.get(cert + 12..cert + 12 + 80).map(|raw| {
-        let w: Vec<u16> = raw.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+        let w: Vec<u16> = raw
+            .chunks(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .take_while(|&c| c != 0)
+            .collect();
         String::from_utf16_lossy(&w).trim().to_string()
     });
     (title.filter(|t| !t.is_empty()), id, rd(cert + 0xAC))
@@ -135,9 +161,16 @@ fn xbe_info(xbe: &[u8]) -> (Option<String>, Option<String>, Option<u32>) {
 
 /// Checks a disc image. `expect` is (SHA-256, SHA-1) of the supported default.xbe.
 pub fn check(path: &Path, expect: (&str, &str)) -> CheckResult {
-    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
     if !name.to_lowercase().ends_with(".iso") {
-        return CheckResult::fail("not_iso", format!("{name} isn't an .iso file. Only a dump of the original Xbox disc (.iso) is accepted."), 0);
+        return CheckResult::fail(
+            "not_iso",
+            format!("{name} isn't an .iso file. Only a dump of the original Xbox disc (.iso) is accepted."),
+            0,
+        );
     }
     let meta = match std::fs::metadata(path) {
         Ok(m) if m.is_file() => m,
@@ -151,7 +184,11 @@ pub fn check(path: &Path, expect: (&str, &str)) -> CheckResult {
     };
     match check_open(Image { f, len, part: 0 }, &name, expect) {
         Ok(r) => r,
-        Err(e) => CheckResult::fail("read_error", format!("{name} couldn't be read to the end ({e}). The file may be damaged or still downloading."), len),
+        Err(e) => CheckResult::fail(
+            "read_error",
+            format!("{name} couldn't be read to the end ({e}). The file may be damaged or still downloading."),
+            len,
+        ),
     }
 }
 
@@ -166,7 +203,11 @@ fn check_open(mut img: Image, name: &str, expect: (&str, &str)) -> std::io::Resu
         }
     }
     let Some(part) = found else {
-        return Ok(CheckResult::fail("not_xbox", format!("{name} isn't an Xbox disc image. Use a dump of the original Xbox game disc."), len));
+        return Ok(CheckResult::fail(
+            "not_xbox",
+            format!("{name} isn't an Xbox disc image. Use a dump of the original Xbox game disc."),
+            len,
+        ));
     };
     img.part = part;
     let mut vd = [0u8; 8];
@@ -174,21 +215,42 @@ fn check_open(mut img: Image, name: &str, expect: (&str, &str)) -> std::io::Resu
     let root_sector = u32::from_le_bytes(vd[0..4].try_into().unwrap());
     let root_size = u32::from_le_bytes(vd[4..8].try_into().unwrap());
     let Some(root) = img.dir(root_sector, root_size)? else {
-        return Ok(CheckResult::fail("not_xbox", format!("{name} looks like an Xbox disc, but its folders can't be read. The dump may be damaged."), len));
+        return Ok(CheckResult::fail(
+            "not_xbox",
+            format!("{name} looks like an Xbox disc, but its folders can't be read. The dump may be damaged."),
+            len,
+        ));
     };
     let find = |n: &str| root.iter().find(|e| e.name.eq_ignore_ascii_case(n));
     let Some(xbe) = find("default.xbe").filter(|e| !e.is_dir && e.size > 0 && e.size <= MAX_XBE) else {
-        return Ok(CheckResult::fail("not_xbox", format!("{name} is an Xbox disc but has no game program (default.xbe)."), len));
+        return Ok(CheckResult::fail(
+            "not_xbox",
+            format!("{name} is an Xbox disc but has no game program (default.xbe)."),
+            len,
+        ));
     };
     let mut data = vec![0u8; xbe.size as usize];
     if !img.read_at(part + xbe.sector as u64 * SECTOR, &mut data)? {
-        return Ok(CheckResult::fail("read_error", format!("{name} is cut short: the game program runs past the end of the file. The dump may be incomplete."), len));
+        return Ok(CheckResult::fail(
+            "read_error",
+            format!("{name} is cut short: the game program runs past the end of the file. The dump may be incomplete."),
+            len,
+        ));
     }
     let sha256 = hex(&Sha256::digest(&data));
     let sha1 = hex(&Sha1::digest(&data));
     let (title, title_id, version) = xbe_info(&data);
     let layout = Some(if part == 0 { "XISO" } else { "Redump" }.to_string());
-    let base = CheckResult { kind: String::new(), message: String::new(), title: title.clone(), title_id: title_id.clone(), version, sha256: Some(sha256.clone()), size: len, layout };
+    let base = CheckResult {
+        kind: String::new(),
+        message: String::new(),
+        title: title.clone(),
+        title_id: title_id.clone(),
+        version,
+        sha256: Some(sha256.clone()),
+        size: len,
+        layout,
+    };
     if sha256 != expect.0 && sha1 != expect.1 {
         let what = match (&title, &title_id, version) {
             (Some(t), Some(id), Some(v)) => format!("{t} ({id}, version {v})"),
@@ -202,11 +264,15 @@ fn check_open(mut img: Image, name: &str, expect: (&str, &str)) -> std::io::Resu
         });
     }
     for folder in ["resource", "movies"] {
-        if !find(folder).map_or(false, |e| e.is_dir) {
+        if !find(folder).is_some_and(|e| e.is_dir) {
             return Ok(CheckResult { kind: "missing_files".into(), message: format!("The game program is right, but the {folder} folder is missing from {name}. The dump is incomplete."), ..base });
         }
     }
-    Ok(CheckResult { kind: "ok".into(), message: "The supported release: NTSC-U / PAL version 2 (KN-052).".into(), ..base })
+    Ok(CheckResult {
+        kind: "ok".into(),
+        message: "The supported release: NTSC-U / PAL version 2 (KN-052).".into(),
+        ..base
+    })
 }
 
 #[cfg(test)]
@@ -313,7 +379,10 @@ mod real {
     fn real_iso() {
         let p = std::env::var("COTWR_ISO").expect("set COTWR_ISO");
         let t = std::time::Instant::now();
-        let r = super::check(std::path::Path::new(&p), (super::SUPPORTED_SHA256, super::SUPPORTED_SHA1));
+        let r = super::check(
+            std::path::Path::new(&p),
+            (super::SUPPORTED_SHA256, super::SUPPORTED_SHA1),
+        );
         println!("{r:#?} in {:?}", t.elapsed());
         assert_eq!(r.kind, "ok");
     }

@@ -38,6 +38,7 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <string>
 #include <unordered_map>
@@ -47,6 +48,7 @@
 #include "audio/audio.h"
 #include "core/log.h"
 #include "gpu/texturedumper.h"
+#include "kernel/memory.h"
 #include "xdk/hle.h"
 
 #include "../common/pc.h"
@@ -112,17 +114,22 @@ void LoadResolution(Choice& c) {
         if (std::find(g_modes.begin(), g_modes.end(), m) == g_modes.end()) g_modes.push_back(m);
     }
 #else
-    int count = 0;
-    SDL_DisplayID d = SDL_GetDisplayForWindow(static_cast<SDL_Window*>(app::Window()));
-    if (SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(d ? d : SDL_GetPrimaryDisplay(), &count)) {
-        for (int i = 0; i < count; i++) {
-            std::pair<uint32_t, uint32_t> m{uint32_t(modes[i]->w * modes[i]->pixel_density + 0.5f),
-                                            uint32_t(modes[i]->h * modes[i]->pixel_density + 0.5f)};
-            if (m.first < 640 || m.second < 480) continue;
-            if (std::find(g_modes.begin(), g_modes.end(), m) == g_modes.end()) g_modes.push_back(m);
-        }
-        SDL_free(modes);
-    }
+    // display modes belong to the main thread (they change there when a monitor comes or goes)
+    SDL_RunOnMainThread(
+        [](void*) {
+            int count = 0;
+            SDL_DisplayID d = SDL_GetDisplayForWindow(static_cast<SDL_Window*>(app::Window()));
+            if (SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(d ? d : SDL_GetPrimaryDisplay(), &count)) {
+                for (int i = 0; i < count; i++) {
+                    std::pair<uint32_t, uint32_t> m{uint32_t(std::lround(modes[i]->w * modes[i]->pixel_density)),
+                                                    uint32_t(std::lround(modes[i]->h * modes[i]->pixel_density))};
+                    if (m.first < 640 || m.second < 480) continue;
+                    if (std::find(g_modes.begin(), g_modes.end(), m) == g_modes.end()) g_modes.push_back(m);
+                }
+                SDL_free(modes);
+            }
+        },
+        nullptr, true);
 #endif
     std::sort(g_modes.begin() + 1, g_modes.end());
     const app::Settings& s = app::Get();
@@ -307,7 +314,9 @@ void SetFloat(uint32_t va, float f) { kernel::W32(va, Bits(f)); }
 
 bool EnsureBlock(X86Context& ctx) {
     if (g_block) return true;
-    g_block = kernel::CallGuest(ctx, kNew, {kBlockSize});
+    // kept for the whole run, so not from the game's heap: the game reuses its front-end memory for the level, and
+    // the sliders and toggles then wrote over level data (stretched awnings, eye lines, broken shadows)
+    g_block = mem::AllocSystem(kBlockSize);
     if (!g_block) return false;
     std::memset(kernel::HostPtr(g_block), 0, kBlockSize);
     std::memset(kernel::HostPtr(g_block + kBlankOffset), ' ', kLabelRoom);

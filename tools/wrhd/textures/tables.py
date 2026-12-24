@@ -1,4 +1,4 @@
-import numpy as np, struct, sys, collections
+import numpy as np, sys, collections
 def tables(path):
     d=np.fromfile(path,np.uint8); out=[]
     for a in range(4):

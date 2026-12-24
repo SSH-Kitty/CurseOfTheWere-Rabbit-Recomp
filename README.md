@@ -44,13 +44,21 @@ Check your copy with `sha256sum assets/default.xbe` on Linux, or `certutil -hash
 
 ## Installation
 
+### Windows
+
 1. Download the latest release from the [Releases](https://github.com/SSH-Kitty/CurseOfTheWere-Rabbit-Recomp/releases) page and unzip it.
 2. Put your game's files in the `assets` folder beside `WereRabbit.exe`: all the files from the disc, with `default.xbe` and the `resource` and `movies` folders directly inside `assets`. `tools/xiso_extract.py` in this repository extracts them from a disc image.
 3. Run `WereRabbit.exe`. The first start compiles the game's code for your PC, which takes a few minutes and only happens once.
 4. Settings are in the game's own pause menu under **Options**, and are saved to `settings.toml` beside the exe.
 
+### Linux
+
+1. Download the `.AppImage` from the [Releases](https://github.com/SSH-Kitty/CurseOfTheWere-Rabbit-Recomp/releases) page.
+2. Double-click it. If nothing happens, open its Properties and allow it to run as a program first (or run `chmod +x` on it).
+3. Follow the setup: it asks for your disc image (`.iso`), checks it and builds the game's code.
+
 > [!TIP]
-> **Linux:** add `WereRabbit.exe` to Steam as a non-Steam game and force a Proton version in its compatibility settings (GE-Proton recommended), or run it with Wine.
+> **Windows version through Proton:** add `WereRabbit.exe` to Steam as a non-Steam game and force a Proton version in its compatibility settings (GE-Proton recommended), or run it with Wine.
 
 ## Features
 

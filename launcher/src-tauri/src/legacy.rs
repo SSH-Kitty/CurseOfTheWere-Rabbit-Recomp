@@ -16,7 +16,10 @@ fn candidates() -> Vec<PathBuf> {
     let mut v = vec![];
     #[cfg(not(windows))]
     {
-        if let Some(x) = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()) {
+        if let Some(x) = std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+        {
             v.push(x.join("were-rabbit-recomp/hdd"));
         }
         if let Some(h) = std::env::var_os("HOME") {
@@ -26,7 +29,12 @@ fn candidates() -> Vec<PathBuf> {
     #[cfg(windows)]
     {
         if let Some(h) = std::env::var_os("USERPROFILE") {
-            v.push(PathBuf::from(h).join("Saved Games").join("Curse of the Were-Rabbit Recompiled").join("hdd"));
+            v.push(
+                PathBuf::from(h)
+                    .join("Saved Games")
+                    .join("Curse of the Were-Rabbit Recompiled")
+                    .join("hdd"),
+            );
         }
     }
     v
@@ -43,22 +51,27 @@ fn count_saves(hdd: &Path) -> usize {
 pub fn find() -> Option<Found> {
     candidates().into_iter().find_map(|p| {
         let n = count_saves(&p);
-        (n > 0).then(|| Found { path: p.display().to_string(), saves: n })
+        (n > 0).then(|| Found {
+            path: p.display().to_string(),
+            saves: n,
+        })
     })
 }
 
-/// Copies the old saves into a profile. If the profile already has saves, they are backed up first.
+/// Copies the old saves into a profile in place of its own. If the profile already has saves, they are backed up
+/// first.
 pub fn import(profile_dir: &Path) -> Result<usize, String> {
     let found = find().ok_or("No saves from an earlier version were found.")?;
-    let src = PathBuf::from(&found.path);
-    let dst = profile_dir.join("hdd");
-    if count_saves(&dst) > 0 {
-        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        let bk = profile_dir.join("backups").join(format!("before-import-{stamp}"));
-        crate::profiles::copy_dir(&dst, &bk.join("hdd")).map_err(|e| format!("Couldn't back up the profile's current saves: {e}"))?;
+    let src = PathBuf::from(&found.path).join("E");
+    let tmp = profile_dir.join("hdd").join("E.restore");
+    let _ = std::fs::remove_dir_all(&tmp);
+    if let Err(e) = crate::profiles::copy_dir(&src, &tmp) {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return Err(format!("Couldn't copy the saves: {e}"));
     }
-    crate::profiles::copy_dir(&src, &dst).map_err(|e| format!("Couldn't copy the saves: {e}"))?;
-    Ok(count_saves(&dst))
+    // swapped in whole, like a restore: merged into the profile's own, old and new files would mix
+    crate::backups::swap_in(profile_dir, &tmp, "Before bringing in earlier saves")?;
+    Ok(count_saves(&profile_dir.join("hdd")))
 }
 
 #[cfg(test)]
@@ -102,7 +115,10 @@ pub struct Brought {
 
 /// The folder an earlier version ran from: it holds WereRabbit / WereRabbit.exe, settings.toml or textures/.
 pub fn looks_like_game_folder(dir: &Path) -> bool {
-    ["WereRabbit", "WereRabbit.exe", "settings.toml"].iter().any(|f| dir.join(f).is_file()) || dir.join("textures").is_dir()
+    ["WereRabbit", "WereRabbit.exe", "settings.toml"]
+        .iter()
+        .any(|f| dir.join(f).is_file())
+        || dir.join("textures").is_dir()
 }
 
 /// Brings settings.toml into the profile, and the HD texture packs and menu video into the runtime's textures
@@ -116,29 +132,50 @@ pub fn bring_in(old: &Path, profile_dir: &Path, runtime: &Path) -> Result<Brough
     let s = old.join("settings.toml");
     if s.is_file() {
         let text = std::fs::read_to_string(&s).map_err(|e| format!("Couldn't read the old settings: {e}"))?;
-        text.parse::<toml_edit::DocumentMut>().map_err(|_| "The old settings.toml couldn't be read, so it was left out.".to_string())?;
-        crate::paths::write_atomic(&profile_dir.join("settings.toml"), text.as_bytes())?;
+        text.parse::<toml_edit::DocumentMut>()
+            .map_err(|_| "The old settings.toml couldn't be read, so it was left out.".to_string())?;
+        let mine = profile_dir.join("settings.toml");
+        if mine.is_file() {
+            std::fs::copy(&mine, profile_dir.join("settings.toml.bak"))
+                .map_err(|e| format!("Couldn't keep a copy of the profile's settings: {e}"))?;
+        }
+        crate::paths::write_atomic(&mine, text.as_bytes())?;
         b.settings = true;
     }
-    let (packs_src, packs_dst) = (old.join("textures").join("packs"), runtime.join("textures").join("packs"));
+    let (packs_src, packs_dst) = (
+        old.join("textures").join("packs"),
+        runtime.join("textures").join("packs"),
+    );
     if let Ok(rd) = std::fs::read_dir(&packs_src) {
         std::fs::create_dir_all(&packs_dst).map_err(|e| format!("Couldn't create the texture packs folder: {e}"))?;
         for e in rd.flatten() {
-            let (src, dst) = (std::fs::canonicalize(e.path()).unwrap_or(e.path()), packs_dst.join(e.file_name()));
-            if !src.is_dir() || dst.exists() {
+            let (src, dst) = (
+                std::fs::canonicalize(e.path()).unwrap_or(e.path()),
+                packs_dst.join(e.file_name()),
+            );
+            if !src.is_dir() || present(&dst) {
                 continue;
             }
             link_or_copy(&src, &dst).map_err(|e| format!("Couldn't add a texture pack: {e}"))?;
             b.packs.push(e.file_name().to_string_lossy().to_string());
         }
     }
-    let (mv_src, mv_dst) = (old.join("textures").join("movies"), runtime.join("textures").join("movies"));
-    if mv_src.is_dir() && !mv_dst.exists() {
+    let (mv_src, mv_dst) = (
+        old.join("textures").join("movies"),
+        runtime.join("textures").join("movies"),
+    );
+    if mv_src.is_dir() && !present(&mv_dst) {
         std::fs::create_dir_all(runtime.join("textures")).map_err(|e| e.to_string())?;
-        link_or_copy(&std::fs::canonicalize(&mv_src).unwrap_or(mv_src), &mv_dst).map_err(|e| format!("Couldn't add the menu video: {e}"))?;
+        link_or_copy(&std::fs::canonicalize(&mv_src).unwrap_or(mv_src), &mv_dst)
+            .map_err(|e| format!("Couldn't add the menu video: {e}"))?;
         b.movie = true;
     }
     Ok(b)
+}
+
+/// There, even as a link whose target is gone (`exists` says no to those, and making a link there would fail).
+fn present(p: &Path) -> bool {
+    p.symlink_metadata().is_ok()
 }
 
 fn link_or_copy(src: &Path, dst: &Path) -> std::io::Result<()> {
@@ -167,7 +204,15 @@ mod bring {
         let b = bring_in(&old, &prof, &rt).unwrap();
         assert!(b.settings && b.movie && b.packs == vec!["HD".to_string()]);
         assert!(rt.join("textures/packs/HD").exists() && rt.join("textures/movies/202n").exists());
-        assert_eq!(std::fs::read_to_string(prof.join("settings.toml")).unwrap(), "fps_cap = 144\n");
+        assert_eq!(
+            std::fs::read_to_string(prof.join("settings.toml")).unwrap(),
+            "fps_cap = 144\n"
+        );
         assert!(bring_in(&t.path().join("nothing"), &prof, &rt).is_err());
+        // a second time: the profile's settings are kept aside, and a link whose target is gone doesn't stop it
+        std::fs::remove_dir_all(old.join("textures/packs/HD")).unwrap();
+        std::fs::create_dir_all(old.join("textures/packs/SD")).unwrap();
+        bring_in(&old, &prof, &rt).unwrap();
+        assert!(prof.join("settings.toml.bak").is_file() && rt.join("textures/packs/SD").exists());
     }
 }

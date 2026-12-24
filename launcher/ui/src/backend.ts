@@ -58,7 +58,7 @@ export const inTauri = () => '__TAURI_INTERNALS__' in window
 
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
-import { open } from '@tauri-apps/plugin-dialog'
+import { open, save } from '@tauri-apps/plugin-dialog'
 
 export type CheckResult = { kind: string; message: string; title?: string; titleId?: string; version?: number; sha256?: string; size: number; layout?: string }
 export type Installed = { name: string; size: number; sha256: string; titleId?: string; version?: number; layout?: string; installed: number }
@@ -68,6 +68,12 @@ export const sys = {
   folderInfo: (path: string) => invoke<{ path: string; free: number; freeText: string; hasData: boolean }>('folder_info', { path }),
   setDataDir: (path: string, moveExisting: boolean) => invoke<string>('data_dir_set', { path, moveExisting }),
   pickFolder: async () => (await open({ directory: true, multiple: false, title: 'Pick a folder for the game files' })) as string | null,
+  pickZip: async () => (await open({ multiple: false, title: 'Pick a save backup', filters: [{ name: 'Save backup', extensions: ['zip', 'ZIP'] }] })) as string | null,
+  // some file pickers don't add the extension of the filter; the backend only writes .zip files
+  pickSaveZip: async (name: string) => {
+    const p = (await save({ title: 'Save the backup as', defaultPath: name, filters: [{ name: 'Save backup', extensions: ['zip'] }] })) as string | null
+    return p && !/\.zip$/i.test(p) ? p + '.zip' : p
+  },
   pickIso: async () => (await open({ multiple: false, title: 'Pick your Xbox disc image', // archives are listed too: an empty folder says nothing, picking one says to unpack it
     filters: [{ name: 'Disc images and archives', extensions: ['iso', 'ISO', 'zip', 'ZIP', '7z', 'rar'] }, { name: 'All files', extensions: ['*'] }] })) as string | null,
   discCheck: (path: string) => invoke<CheckResult>('disc_check', { path }),
@@ -107,6 +113,11 @@ export const game = {
   start: (id: string, runner: string | null, extraArgs: string[], env: [string, string][]) => invoke('game_start', { id, runner, extraArgs, env }),
   running: () => invoke<string | null>('game_running'),
   onExit: (cb: (e: GameExit) => void) => listen<GameExit>('game-exit', (e) => cb(e.payload)),
+  backups: (id: string) => invoke<{ name: string; when: number; size: number; saves: number; note: string | null }[]>('backups_list', { id }),
+  backupRestore: (id: string, name: string) => invoke('backup_restore', { id, name }),
+  backupExport: (id: string, name: string | null, dest: string) => invoke('backup_export', { id, name, dest }),
+  backupImport: (id: string, path: string) => invoke<number>('backup_import', { id, path }),
+  openUrl: (url: string) => invoke('open_url', { url }),
   openFolder: (which: string, runner: string | null, id?: string) => invoke('open_folder', { which, id, runner }),
 }
 export const fullApi = { ...api, ...sys, ...game }

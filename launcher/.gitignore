@@ -14,3 +14,4 @@ src-tauri/runtime-win/
 src-tauri/runtime*.zip
 # the root .gitignore leaves out every png
 !src-tauri/icons/*.png
+src-tauri/target-u2204/

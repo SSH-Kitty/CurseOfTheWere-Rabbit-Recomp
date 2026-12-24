@@ -4,6 +4,7 @@
   import { initLegacy } from './legacy/app.js'
   import { wireWindow } from './window'
   import { fullApi as api, inTauri } from './backend'
+  import { getVersion } from '@tauri-apps/api/app'
 
   let root: HTMLDivElement
 
@@ -19,7 +20,7 @@
         boot = await api.boot()
         const [disc, paths, oldSaves, protons, playing] = await Promise.all([api.discStatus(), api.paths(), api.oldSavesFind(), api.protons(), api.running()])
         const fi = await api.folderInfo(paths.dataDir)
-        Object.assign(boot, { disc, dataDir: paths.dataDir, freeText: fi.freeText, oldSaves, protons, playing, platform: paths.platform })
+        Object.assign(boot, { disc, dataDir: paths.dataDir, freeText: fi.freeText, oldSaves, protons, playing, platform: paths.platform, version: await getVersion() })
       } catch (e) { console.error(e) }
     }
     initLegacy(boot, inTauri() ? api : null)

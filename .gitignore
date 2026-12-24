@@ -55,6 +55,9 @@
 *.ttf
 *.otf
 
+# the build window's look: our own garden pictures and logos, and OFL fonts (made by tools/ui_assets.py)
+!/resources/ui/**
+
 # game texture lists made from the game data
 tools/wrhd/textures/map/*.csv
 tools/wrhd/textures/map/sheets/

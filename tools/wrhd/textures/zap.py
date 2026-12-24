@@ -1,13 +1,16 @@
 import struct,sys
 def entries(path):
-    f=open(path,'rb'); h=f.read(16)
+    with open(path,'rb') as f:
+        h=f.read(16); data=f.read(4<<20)  # ponytail: the directory must fit in the first 4 MB (it does in ovldata.zap)
     magic,ver,count,x=struct.unpack('<4sIII',h)
-    data=f.read(4<<20); p=0; out=[]; d=[]
+    p=0; out=[]; d=[]
     for i in range(count):
         assert data[p:p+2]==b'\r\n',(i,p,data[p:p+8]); p+=2
         size,nl=struct.unpack_from('<IH',data,p); p+=6
         n=data[p:p+nl-1].decode('latin1'); p+=nl
-        if n=='..': d.pop(); continue
+        if n=='..':
+            if d: d.pop()
+            continue
         if n.endswith('/'): d.append(n); continue
         out.append((''.join(d)+n,size))
     return 16+p,x,out

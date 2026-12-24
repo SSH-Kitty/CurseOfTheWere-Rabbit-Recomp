@@ -1,10 +1,11 @@
-// Discord status ("Playing Curse of the Were-Rabbit Recompiled", time played) through Discord's local RPC:
+// Discord status ("Playing Curse of the Were-Rabbit Recompiled", the place and day or night from location.cpp, time
+// played) through Discord's local RPC:
 // - the named pipe \\.\pipe\discord-ipc-N (Discord on Windows, or a pipe bridge under Wine);
 // - else its WebSocket on 127.0.0.1:6463-6472, which Vesktop / arRPC serve and which works from Wine and Proton
 //   (Wine cannot reach Discord's Linux socket; the official Linux client only allows approved origins there).
 // - native Linux: Discord's own socket $XDG_RUNTIME_DIR/discord-ipc-N (Flatpak and Snap clients in their subfolders),
 //   which speaks the named pipe's frames, else the WebSocket.
-// Needs a Discord application id (discord_client_id in settings.toml); without one it stays off.
+// The application is the project's own (pc.cpp kDiscordApp) unless discord_client_id in settings.toml names another.
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -17,6 +18,7 @@
 #include <windows.h>
 #else
 #include <arpa/inet.h>
+#include <poll.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -94,6 +96,28 @@ struct Link {
         }
         return true;
     }
+    // 1: a message is waiting (or the link closed: Receive tells), 0: none within ms, -1: the link is broken
+    int Wait(int ms) {
+#ifdef _WIN32
+        if (pipe != INVALID_HANDLE_VALUE) {
+            DWORD avail = 0;
+            if (!PeekNamedPipe(pipe, nullptr, 0, nullptr, &avail, nullptr)) return -1;
+            if (avail) return 1;
+            Sleep(DWORD(ms));
+            return 0;
+        }
+        fd_set set;
+        FD_ZERO(&set);
+        FD_SET(sock, &set);
+        timeval tv{ms / 1000, (ms % 1000) * 1000};
+        int r = select(0, &set, nullptr, nullptr, &tv);
+        return r < 0 ? -1 : r > 0;
+#else
+        pollfd p{pipe != INVALID_HANDLE_VALUE ? pipe : sock, POLLIN, 0};
+        int r = poll(&p, 1, ms);
+        return r < 0 ? -1 : r > 0;
+#endif
+    }
     void Close() {
         if (pipe != INVALID_HANDLE_VALUE) CloseHandle(pipe);
         if (sock != INVALID_SOCKET) closesocket(sock);
@@ -150,7 +174,11 @@ struct Link {
 
 bool ConnectSocket(Link& l, const std::string& id) {
     for (int port = 6463; port <= 6472; port++) {
+#ifdef _WIN32
         SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+#else
+        SOCKET s = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, IPPROTO_TCP);  // not passed on to a relaunch
+#endif
         if (s == INVALID_SOCKET) return false;
         sockaddr_in a{};
         a.sin_family = AF_INET;
@@ -208,6 +236,19 @@ bool Connect(Link& l, const std::string& id) {
 #endif
 }
 
+// what the status shows: the place on the second line and day or night on the third ("Town Center", "Night"), or
+// "In the menus"; the game's name is the first line Discord writes itself
+std::string Activity(int64_t start, std::string& shown) {
+    std::string place, time;
+    if (!Location(place, time)) place = "In the menus";
+    else if (place.empty()) place = "Playing";
+    shown = place + "|" + time;  // place and time are the fixed names in location.cpp: nothing to escape
+    return "{\"cmd\":\"SET_ACTIVITY\",\"nonce\":\"1\",\"args\":{\"pid\":" + std::to_string(GetCurrentProcessId()) +
+           ",\"activity\":{\"details\":\"" + place + "\"," + (time.empty() ? "" : "\"state\":\"" + time + "\",") +
+           "\"timestamps\":{\"start\":" + std::to_string(start) + "},"
+           "\"assets\":{\"large_image\":\"logo\",\"large_text\":\"Curse of the Were-Rabbit Recompiled\"}}}}";
+}
+
 void Run(std::string id, int64_t start) {
 #ifdef _WIN32
     WSADATA wsa;
@@ -218,15 +259,21 @@ void Run(std::string id, int64_t start) {
         Link l;
         if (Connect(l, id) && l.Receive()) {  // READY
             LOGI("discord: connected through %s", l.pipe != INVALID_HANDLE_VALUE ? "IPC" : "WebSocket");
-            std::string activity =
-                "{\"cmd\":\"SET_ACTIVITY\",\"nonce\":\"1\",\"args\":{\"pid\":" + std::to_string(GetCurrentProcessId()) +
-                ",\"activity\":{\"details\":\"Curse of the Were-Rabbit Recompiled\","
-                "\"timestamps\":{\"start\":" + std::to_string(start) + "},"
-                "\"assets\":{\"large_image\":\"logo\",\"large_text\":\"Curse of the Were-Rabbit Recompiled\"}}}}";
-            if (l.Send(1, activity) && l.Receive()) {
+            std::string shown;
+            if (l.Send(1, Activity(start, shown)) && l.Receive()) {
                 LOGR("discord: status set");
-                // the status lasts while the connection stays open: wait here until Discord closes it
-                while (l.Receive()) {
+                // the status lasts while the link stays open; it is sent again when the place changes, and Discord's
+                // replies are read as they come
+                for (;;) {
+                    std::string now;
+                    std::string activity = Activity(start, now);
+                    if (now != shown) {
+                        if (!l.Send(1, activity)) break;
+                        LOGI("discord: status %s", now.c_str());
+                        shown = now;
+                    }
+                    int ready = l.Wait(1000);
+                    if (ready < 0 || (ready > 0 && !l.Receive())) break;
                 }
             }
             logged = false;

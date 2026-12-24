@@ -2,7 +2,7 @@
 # down; load and save flip). The upscaled pack image is the base; lettering is erased and set again in type.
 import math, os, numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
-import os; ROOT=os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../..'))  # repo root
+ROOT=os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../..'))  # repo root
 TEX=ROOT+'/hd-backup/originals'  # src2/ = the extracted originals
 PACK=ROOT+'/out/build/win/textures/packs/HD'
 FD=ROOT+'/tools/wrhd/fonts/'

@@ -18,7 +18,9 @@ fn home() -> PathBuf {
 }
 
 pub fn on_path(name: &str) -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| p.is_file())
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|d| d.join(name))
+        .find(|p| p.is_file())
 }
 
 /// Every Proton found, best first: the newest GE-Proton, then proton-cachyos, the others, system Wine.
@@ -27,12 +29,30 @@ pub fn list() -> Vec<Proton> {
         return vec![];
     }
     let h = home();
-    let steam = [".local/share/Steam", ".steam/root", ".steam/steam", ".var/app/com.valvesoftware.Steam/data/Steam"].map(|s| h.join(s));
-    let mut dirs: Vec<PathBuf> = steam.iter().flat_map(|s| [s.join("compatibilitytools.d"), s.join("steamapps/common")]).collect();
-    dirs.extend(["/usr/share/steam/compatibilitytools.d", "/usr/local/share/steam/compatibilitytools.d"].map(PathBuf::from));
+    let steam = [
+        ".local/share/Steam",
+        ".steam/root",
+        ".steam/steam",
+        ".var/app/com.valvesoftware.Steam/data/Steam",
+    ]
+    .map(|s| h.join(s));
+    let mut dirs: Vec<PathBuf> = steam
+        .iter()
+        .flat_map(|s| [s.join("compatibilitytools.d"), s.join("steamapps/common")])
+        .collect();
+    dirs.extend(
+        [
+            "/usr/share/steam/compatibilitytools.d",
+            "/usr/local/share/steam/compatibilitytools.d",
+        ]
+        .map(PathBuf::from),
+    );
     let mut out = find(&dirs);
     if on_path("wine").is_some() {
-        out.push(Proton { id: "wine".into(), name: "System Wine".into() });
+        out.push(Proton {
+            id: "wine".into(),
+            name: "System Wine".into(),
+        });
     }
     out
 }
@@ -40,9 +60,16 @@ pub fn list() -> Vec<Proton> {
 fn find(dirs: &[PathBuf]) -> Vec<Proton> {
     let mut seen = std::collections::HashSet::new();
     let mut found: Vec<(u8, std::cmp::Reverse<u64>, Proton)> = vec![];
-    for e in dirs.iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten() {
+    for e in dirs
+        .iter()
+        .filter_map(|d| std::fs::read_dir(d).ok())
+        .flatten()
+        .flatten()
+    {
         // .steam/root and friends are links to the same place
-        let Ok(dir) = e.path().canonicalize() else { continue };
+        let Ok(dir) = e.path().canonicalize() else {
+            continue;
+        };
         if !dir.join("proton").is_file() || !seen.insert(dir.clone()) {
             continue;
         }
@@ -59,7 +86,14 @@ fn find(dirs: &[PathBuf]) -> Vec<Proton> {
         } else {
             (2, folder)
         };
-        found.push((rank, std::cmp::Reverse(built), Proton { id: dir.display().to_string(), name }));
+        found.push((
+            rank,
+            std::cmp::Reverse(built),
+            Proton {
+                id: dir.display().to_string(),
+                name,
+            },
+        ));
     }
     found.sort_by(|a, b| (a.0, &a.1, &a.2.name).cmp(&(b.0, &b.1, &b.2.name)));
     found.into_iter().map(|f| f.2).collect()
@@ -104,21 +138,29 @@ pub fn command(id: &str, exe: &Path, data: &Path) -> Result<Command, String> {
     let mut cmd;
     if id == "wine" {
         cmd = system_command(on_path("wine").ok_or("Wine isn't installed.")?);
-        cmd.arg(exe).env("WINEPREFIX", data.join("prefix-wine")).env("WINEDEBUG", "-all");
+        cmd.arg(exe)
+            .env("WINEPREFIX", data.join("prefix-wine"))
+            .env("WINEDEBUG", "-all");
         return Ok(cmd);
     }
     let proton = Path::new(id).join("proton");
     if !proton.is_file() {
-        return Err("The Proton version picked in Launcher settings isn't installed any more. Pick another one.".into());
+        return Err(
+            "The Proton version picked in Launcher settings isn't installed any more. Pick another one.".into(),
+        );
     }
     let prefix = data.join("prefix-proton");
     std::fs::create_dir_all(&prefix).map_err(|e| format!("The data folder can't be written to: {e}"))?;
     if let Some(umu) = on_path("umu-run") {
         cmd = system_command(umu);
-        cmd.env("WINEPREFIX", &prefix).env("GAMEID", "umu-0").env("PROTONPATH", id);
+        cmd.env("WINEPREFIX", &prefix)
+            .env("GAMEID", "umu-0")
+            .env("PROTONPATH", id);
     } else {
         cmd = system_command(proton);
-        cmd.arg("waitforexitandrun").env("STEAM_COMPAT_DATA_PATH", &prefix).env("STEAM_COMPAT_CLIENT_INSTALL_PATH", home().join(".local/share/Steam"));
+        cmd.arg("waitforexitandrun")
+            .env("STEAM_COMPAT_DATA_PATH", &prefix)
+            .env("STEAM_COMPAT_CLIENT_INSTALL_PATH", home().join(".local/share/Steam"));
     }
     cmd.arg(exe);
     if std::env::var_os("WAYLAND_DISPLAY").is_some() {
@@ -135,7 +177,12 @@ mod tests {
     #[test]
     fn finds_and_ranks() {
         let t = tempfile::tempdir().unwrap();
-        for (folder, version) in [("Proton 10.0", "100 proton-10.0-2"), ("GE-old", "200 GE-Proton11-9"), ("cachy", "500 cachyos-11.0-slr"), ("GE-new", "300 GE-Proton11-17")] {
+        for (folder, version) in [
+            ("Proton 10.0", "100 proton-10.0-2"),
+            ("GE-old", "200 GE-Proton11-9"),
+            ("cachy", "500 cachyos-11.0-slr"),
+            ("GE-new", "300 GE-Proton11-17"),
+        ] {
             let d = t.path().join(folder);
             std::fs::create_dir_all(&d).unwrap();
             std::fs::write(d.join("proton"), "").unwrap();
@@ -145,12 +192,23 @@ mod tests {
         // the same folder twice, as .steam/root and .local/share/Steam are
         let l = find(&[t.path().into(), t.path().into()]);
         let names: Vec<&str> = l.iter().map(|p| p.name.as_str()).collect();
-        assert_eq!(names, ["GE-Proton11-17", "GE-Proton11-9", "proton-cachyos-11.0-slr", "Proton 10.0"]);
+        assert_eq!(
+            names,
+            [
+                "GE-Proton11-17",
+                "GE-Proton11-9",
+                "proton-cachyos-11.0-slr",
+                "Proton 10.0"
+            ]
+        );
     }
     #[test]
     fn appimage_paths_removed() {
         let dir = Path::new("/tmp/.mount_x");
-        assert_eq!(without(&"/tmp/.mount_x/usr/lib:/usr/lib".into(), dir), Some("/usr/lib".into()));
+        assert_eq!(
+            without(&"/tmp/.mount_x/usr/lib:/usr/lib".into(), dir),
+            Some("/usr/lib".into())
+        );
         assert_eq!(without(&"/tmp/.mount_x/usr".into(), dir), Some("".into()));
         assert_eq!(without(&"hello".into(), dir), None);
         assert_eq!(windows_path(Path::new("/home/a b/x")), "Z:\\home\\a b\\x");

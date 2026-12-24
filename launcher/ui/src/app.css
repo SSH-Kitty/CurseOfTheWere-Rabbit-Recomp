@@ -1,4 +1,4 @@
-/* Ported from the approved prototype (notes/launcher-prototype). Split into component styles over time. */
+/* Ported from the approved prototype. Split into component styles over time. */
 /* base reset (the prototype got this from its host page) */
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; }

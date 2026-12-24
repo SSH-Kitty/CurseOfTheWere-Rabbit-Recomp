@@ -1,4 +1,4 @@
-import extract, tables, zap, struct, bisect, numpy as np, sys
+import extract, tables, zap, struct, bisect, numpy as np
 import os; ROOT=os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../..'))  # repo root
 Z=ROOT+'/assets/resource/ovldata.zap'
 base,_,e=zap.entries(Z); off=(base+0x1ff)&~0x1ff; starts=[]; files=[]

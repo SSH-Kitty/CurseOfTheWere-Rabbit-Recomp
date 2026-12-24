@@ -15,7 +15,7 @@ The menu movie is anamorphic: 16:9 squeezed into 4:3. Record at 16:9 (any size);
 """
 import glob, os, shutil, subprocess, sys, tempfile
 
-import os; ROOT=os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..'))  # repo root
+ROOT=os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..'))  # repo root
 GAME = ROOT+'/out/build/win/textures'
 DEST = GAME + '/movies/202n'
 ORIG = GAME + '/movies_original/202n'  # outside movies/, so the runtime does not list it as a second movie

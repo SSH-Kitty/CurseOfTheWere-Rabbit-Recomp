@@ -68,7 +68,10 @@ pub fn install(src: &Path, data: &Path, cancel: &AtomicBool, progress: impl Fn(u
     let dir = assets(data);
     std::fs::create_dir_all(&dir).map_err(|e| format!("The data folder can't be written to: {e}"))?;
     let dest = dir.join("game.iso");
-    let same = std::fs::canonicalize(src).ok().zip(std::fs::canonicalize(&dest).ok()).map_or(false, |(a, b)| a == b);
+    let same = std::fs::canonicalize(src)
+        .ok()
+        .zip(std::fs::canonicalize(&dest).ok())
+        .is_some_and(|(a, b)| a == b);
     if !same {
         let free = free_space(&dir);
         let need = r.size + (256 << 20);
@@ -84,15 +87,24 @@ pub fn install(src: &Path, data: &Path, cancel: &AtomicBool, progress: impl Fn(u
         std::fs::rename(&part, &dest).map_err(|e| format!("Couldn't finish the copy: {e}"))?;
     }
     let info = Installed {
-        name: src.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+        name: src
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default(),
         size: r.size,
         sha256: r.sha256.unwrap_or_default(),
         title_id: r.title_id,
         version: r.version,
         layout: r.layout,
-        installed: SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0),
+        installed: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0),
     };
-    write_atomic(&dir.join("game.json"), &serde_json::to_vec_pretty(&info).unwrap_or_default())?;
+    write_atomic(
+        &dir.join("game.json"),
+        &serde_json::to_vec_pretty(&info).unwrap_or_default(),
+    )?;
     Ok(info)
 }
 
@@ -105,18 +117,22 @@ fn copy(src: &Path, dst: &Path, total: u64, cancel: &AtomicBool, progress: &impl
         if cancel.load(Ordering::Relaxed) {
             return Err("Copy cancelled. Nothing was changed.".into());
         }
-        let n = i.read(&mut buf).map_err(|e| format!("Reading the disc image failed: {e}. The drive may have been removed."))?;
+        let n = i
+            .read(&mut buf)
+            .map_err(|e| format!("Reading the disc image failed: {e}. The drive may have been removed."))?;
         if n == 0 {
             break;
         }
-        o.write_all(&buf[..n]).map_err(|e| format!("Writing to the data folder failed: {e}. The drive may be full."))?;
+        o.write_all(&buf[..n])
+            .map_err(|e| format!("Writing to the data folder failed: {e}. The drive may be full."))?;
         done += n as u64;
         if last.elapsed().as_millis() >= 100 {
             progress(done, total);
             last = Instant::now();
         }
     }
-    o.sync_all().map_err(|e| format!("Writing to the data folder failed: {e}"))?;
+    o.sync_all()
+        .map_err(|e| format!("Writing to the data folder failed: {e}"))?;
     if done != total {
         return Err("The disc image changed while it was being copied. Try again.".into());
     }
@@ -142,7 +158,14 @@ mod tests {
         assert!(status(&data).is_none());
         // the copy itself: cancelled copies leave nothing behind
         let part = t.path().join("x.part");
-        assert!(copy(&iso, &part, std::fs::metadata(&iso).unwrap().len(), &AtomicBool::new(true), &|_, _| {}).is_err());
+        assert!(copy(
+            &iso,
+            &part,
+            std::fs::metadata(&iso).unwrap().len(),
+            &AtomicBool::new(true),
+            &|_, _| {}
+        )
+        .is_err());
         let _ = (Sha256::digest(&xbe), Sha1::digest(&xbe));
     }
 }

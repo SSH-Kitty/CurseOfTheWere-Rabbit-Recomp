@@ -16,7 +16,9 @@ use std::path::{Path, PathBuf};
 pub fn default_data_dir() -> PathBuf {
     #[cfg(windows)]
     {
-        let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        let base = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
         base.join("COTWR Recompiled")
     }
     #[cfg(not(windows))]
@@ -47,7 +49,10 @@ pub fn load_config(config_dir: &Path) -> LauncherConfig {
 
 pub fn save_config(config_dir: &Path, cfg: &LauncherConfig) -> Result<(), String> {
     std::fs::create_dir_all(config_dir).map_err(|e| format!("The launcher's settings folder can't be created: {e}"))?;
-    write_atomic(&config_dir.join("launcher.json"), &serde_json::to_vec_pretty(cfg).unwrap_or_default())
+    write_atomic(
+        &config_dir.join("launcher.json"),
+        &serde_json::to_vec_pretty(cfg).unwrap_or_default(),
+    )
 }
 
 pub fn data_dir(cfg: &LauncherConfig) -> PathBuf {
@@ -55,8 +60,23 @@ pub fn data_dir(cfg: &LauncherConfig) -> PathBuf {
 }
 
 /// Writes a file through a temporary file and a rename, so a crash never leaves half a file behind.
+/// The temporary name is unique, so two writers never share one, and the data is on disk before the rename, so a
+/// power cut can't leave an empty file in its place.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes).map_err(|e| format!("Couldn't write {}: {e}", path.display()))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("Couldn't save {}: {e}", path.display()))
+    use std::io::Write;
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(format!(".{}-{n}.tmp", std::process::id()));
+    let tmp = PathBuf::from(tmp);
+    let write = || -> std::io::Result<()> {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, path)
+    };
+    write().map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("Couldn't save {}: {e}", path.display())
+    })
 }

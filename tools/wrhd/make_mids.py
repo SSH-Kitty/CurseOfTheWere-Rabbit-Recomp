@@ -8,6 +8,7 @@ R = os.path.expanduser('~/tools/rife/rife-ncnn-vulkan-20221029-ubuntu')
 out = work + '/rife_out'; mid = work + '/mid'
 shutil.rmtree(out, ignore_errors=True); shutil.rmtree(mid, ignore_errors=True); os.makedirs(out); os.makedirs(mid)
 files = sorted(glob.glob(src + '/f*.png'))
+if not files: sys.exit('no f*.png frames in ' + src)
 subprocess.run([R + '/rife-ncnn-vulkan', '-i', src, '-o', out, '-m', R + '/rife-v4.6'], check=True, capture_output=True)
 small = lambda p: np.array(Image.open(p).convert('L').resize((80, 60), Image.BOX)).astype(int)
 prev = small(files[0]); cuts = 0

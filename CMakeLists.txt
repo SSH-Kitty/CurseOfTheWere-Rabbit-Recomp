@@ -16,7 +16,9 @@ elseif(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../XboxXBE-Recomp/cmake/XbeRecomp.cmak
     set(SDK ${CMAKE_CURRENT_SOURCE_DIR}/../XboxXBE-Recomp)
 else()
     include(FetchContent)
-    FetchContent_Declare(xbe_sdk GIT_REPOSITORY https://github.com/TGP482/XboxXBE-Recomp.git GIT_TAG main)
+    # pinned to the commit sdk/ is at; our runtime changes are in patches/ and apply to exactly this one
+    FetchContent_Declare(xbe_sdk GIT_REPOSITORY https://github.com/TGP482/XboxXBERecomp.git GIT_TAG 4a07436b53b8b7ce2a9b06b0f06f6f14fdf48294
+        PATCH_COMMAND git apply ${CMAKE_CURRENT_SOURCE_DIR}/patches/sdk-0001-push-buffer-arrays.patch)
     FetchContent_MakeAvailable(xbe_sdk)
     set(SDK ${xbe_sdk_SOURCE_DIR})
 endif()
@@ -38,6 +40,18 @@ endif()
 
 # target name = GAME_EXE in build.bat, xbe = GAME_XBE
 add_xbe_image(WereRabbit default.xbe game.toml ${GAME_PARTITIONS} game)
+
+# the build window's look (fonts, garden pictures, logos; made by tools/ui_assets.py) goes beside the executable
+add_custom_command(TARGET WereRabbit POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/resources/ui $<TARGET_FILE_DIR:WereRabbit>/ui
+    VERBATIM)
+
+# Linux host code gets the usual hardening; the game code library is freestanding and left as it is
+if(NOT WIN32)
+    target_compile_options(WereRabbit PRIVATE -fstack-protector-strong -fstack-clash-protection -fcf-protection
+        -U_FORTIFY_SOURCE $<$<NOT:$<CONFIG:Debug>>:-D_FORTIFY_SOURCE=2>)
+    target_link_options(WereRabbit PRIVATE -Wl,-z,relro,-z,now)
+endif()
 
 # The runtime treats WereRabbit.dll as stale (and rebuilds it on start) when it is older than the exe, so relink it
 # whenever the exe changes.

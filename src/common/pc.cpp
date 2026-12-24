@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -33,9 +34,11 @@
 
 #include "app/app.h"
 #include "audio/audio.h"
+#include "core/diag.h"
 #include "core/input.h"
 #include "core/log.h"
 #include "gpu/backend.h"
+#include "gpu/texturedumper.h"
 #include "kernel/kernel.h"
 
 #ifdef _WIN32
@@ -44,6 +47,8 @@
 #endif
 
 namespace pc {
+
+std::filesystem::path DataDir();
 
 Settings& Get() {
     static Settings s;
@@ -131,8 +136,8 @@ const KeyName kKeys[] = {
     {"Up", VK_UP},           {"Down", VK_DOWN},          {"Left", VK_LEFT},      {"Right", VK_RIGHT},
     {"MouseLeft", VK_LBUTTON}, {"MouseRight", VK_RBUTTON}, {"MouseMiddle", VK_MBUTTON},
     {"Mouse4", VK_XBUTTON1}, {"Mouse5", VK_XBUTTON2},
-    {"F1", VK_F1}, {"F2", VK_F2}, {"F4", VK_F4}, {"F5", VK_F5}, {"F6", VK_F6}, {"F7", VK_F7}, {"F8", VK_F8},
-    {"F9", VK_F9}, {"F10", VK_F10}, {"F11", VK_F11}, {"F12", VK_F12},
+    {"F1", VK_F1}, {"F2", VK_F2}, {"F3", VK_F3}, {"F4", VK_F4}, {"F5", VK_F5}, {"F6", VK_F6}, {"F7", VK_F7}, {"F8", VK_F8},
+    {"F9", VK_F9}, {"F10", VK_F10},
 };
 
 int KeyOf(const std::string& name) {
@@ -150,7 +155,10 @@ std::string NameOf(int vk) {
 }
 
 std::vector<int> g_binds[kTargets];
-std::string g_discord_id;  // discord_client_id: the Discord application whose name shows as the game
+std::string g_discord_id;  // discord_client_id: the Discord application whose name shows as the game, empty: ours
+// the project's own Discord application ("Curse of the Were-Rabbit Recompiled", art asset "logo"); an application id
+// is public, every game with a Discord status ships its own
+constexpr char kDiscordApp[] = "1581743914300215448";
 bool g_binds_loaded = false;  // Load runs only when a settings file exists
 
 void DefaultBinds() {
@@ -208,7 +216,9 @@ bool InPlay() {
 }
 
 // In a level: the camera entity [0x391A80] exists (0 on the title and main menu, set once a level is loaded)
+}  // namespace
 bool InLevel() { return *static_cast<uint32_t*>(kernel::HostPtr(0x391A80)) != 0; }
+namespace {
 
 // the cursor shows in menus and hides in play (WM_SETCURSOR reads g_in_menu)
 #ifndef _WIN32
@@ -271,11 +281,27 @@ void Deadzone(int16_t& x, int16_t& y, float dz) {
 }
 
 // Dev aid: XBE_PAD_FILE=<path> presses the button named in that file (up down left right start back a b x y,
-// sleft sright for the left stick), or "shot" for an F3 capture, "freecam" / "hud" for F5 / F6, on port 0 for 150 ms, then deletes the file, so an
+// sleft sright for the left stick), or "shot" for an F11 capture, "freecam" / "hud" for F5 / F6, on port 0 for 150 ms, then deletes the file, so an
 // agent can drive the menus without a controller.
 // Resume (main menu): A presses queued by ResumeKeys, to open the saved game and press Load on the Saved Games screen
 clock::time_point g_resume_at[2];
 int g_resume_n = 0;
+
+// a short note in the bottom right corner ("Screenshot saved"), shown for 1.5 s; written by the game thread, read by
+// the render thread
+std::atomic<const char*> g_note{nullptr};
+std::atomic<int64_t> g_note_at{0};
+void Note(const char* text) {
+    g_note = text;
+    g_note_at = Now();
+}
+
+// F12: the next frame as a PNG in <data folder>/screenshots
+void Screenshot() {
+    std::filesystem::path dir = DataDir();
+    gpu::texturedumper::RequestScreenshot((dir.empty() ? app::ExeDir() : dir) / "screenshots");
+    Note("Screenshot saved");
+}
 
 void DevPad(input::Pad& pad) {
     auto t0 = clock::now();
@@ -305,7 +331,8 @@ void DevPad(input::Pad& pad) {
             std::fscanf(f, "%15s", name);
             std::fclose(f);
             std::remove(file);
-            if (!std::strcmp(name, "shot")) gpu::g_capture = true;  // an F3 capture of the next frame
+            if (!std::strcmp(name, "shot")) gpu::g_capture = true;  // an F11 capture of the next frame
+            if (!std::strcmp(name, "f12")) Screenshot();
             if (!std::strcmp(name, "freecam")) Get().free_cam = !Get().free_cam;  // F5
             if (!std::strcmp(name, "hud")) Get().hide_hud = !Get().hide_hud;      // F6
             const char* names[] = {"up", "down", "left", "right", "start", "back"};
@@ -337,13 +364,19 @@ void DevPad(input::Pad& pad) {
 }
 
 #ifndef _WIN32
+// the display list belongs to the main thread, which changes it when a monitor is plugged in; asked there (at once
+// when this already is the main thread)
 std::vector<SDL_DisplayID> Monitors() {
     std::vector<SDL_DisplayID> v;
-    int n = 0;
-    if (SDL_DisplayID* ids = SDL_GetDisplays(&n)) {
-        v.assign(ids, ids + n);
-        SDL_free(ids);
-    }
+    SDL_RunOnMainThread(
+        [](void* out) {
+            int n = 0;
+            if (SDL_DisplayID* ids = SDL_GetDisplays(&n)) {
+                static_cast<std::vector<SDL_DisplayID>*>(out)->assign(ids, ids + n);
+                SDL_free(ids);
+            }
+        },
+        &v, true);
     return v;
 }
 #else
@@ -433,6 +466,9 @@ bool Pressed(int vk) {
 
 void DevKeys() {
     Settings& s = Get();
+    if (Pressed(VK_F12)) Screenshot();
+    // F11: the runtime saves a debug capture of the next frame (every draw and target) when XBE_CAPTURE_DIR is set
+    if (Pressed(VK_F11)) Note(diag::CaptureDir().empty() ? "Debug capture is off (XBE_CAPTURE_DIR)" : "Debug capture saved");
     if (Pressed(VK_F5)) {
         s.free_cam = !s.free_cam;
         LOGR("devtools: free camera %s", s.free_cam ? "on" : "off");
@@ -588,7 +624,11 @@ void Load(const void* table) {
     DefaultBinds();
     g_binds_loaded = true;
     const toml::table& t = *static_cast<const toml::table*>(table);
+    // a Discord application id is a number; anything else would go into the IPC handshake as it is
     g_discord_id = t["discord_client_id"].value_or(std::string());
+    if (g_discord_id.size() > 32 || !std::all_of(g_discord_id.begin(), g_discord_id.end(), [](char c) { return c >= '0' && c <= '9'; }))
+        g_discord_id.clear();
+    Get().volume = std::min(Get().volume, 100u);
     const toml::table* keys = t["keys"].as_table();
     if (!keys) return;
     for (int i = 0; i < kTargets; i++) {
@@ -626,7 +666,8 @@ void Window(void* hwnd) {
     (void)hwnd;
     if (Get().monitor) MoveToMonitor(Get().monitor);
     audio::SetVolume(Get().volume / 100.0f);
-    StartDiscord(g_discord_id);
+    StartDiscord(g_discord_id.empty() ? kDiscordApp : g_discord_id);
+    StartLocation();
 }
 
 #ifndef _WIN32
@@ -734,6 +775,15 @@ bool Message(void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* resu
 #endif
 
 void Ui(double fps) {
+    const char* note = g_note;
+    if (int64_t at = g_note_at;
+        note && Now() - at < std::chrono::duration_cast<clock::duration>(std::chrono::milliseconds(1500)).count()) {
+        ImDrawList* d = ImGui::GetForegroundDrawList();
+        ImVec2 size = ImGui::GetIO().DisplaySize;
+        float w = ImGui::GetFont()->CalcTextSizeA(28.0f, FLT_MAX, 0, note).x;
+        d->AddText(nullptr, 28.0f, ImVec2(size.x - w - 15, size.y - 41), IM_COL32(0, 0, 0, 200), note);
+        d->AddText(nullptr, 28.0f, ImVec2(size.x - w - 16, size.y - 42), IM_COL32(255, 230, 80, 255), note);
+    }
     if (!Get().show_fps) return;
     char text[32];
     std::snprintf(text, sizeof(text), "%.0f FPS", fps);
@@ -864,7 +914,7 @@ void Frame() {
         // ends when the window closes too, or the game thread would hold the exit
         while (Get().bg_pause && !InFront() && IsWindow(Hwnd()) && IsWindowVisible(Hwnd())) Sleep(50);
 #else
-        while (Get().bg_pause && !InFront() && !(SDL_GetWindowFlags(Win()) & SDL_WINDOW_HIDDEN))
+        while (Get().bg_pause && !InFront() && Win() && !(SDL_GetWindowFlags(Win()) & SDL_WINDOW_HIDDEN))
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
 #endif
         audio::SetVolume(s.volume / 100.0f);
@@ -881,6 +931,8 @@ void Frame() {
 #endif
     GameOptions();
     FreeCamMenu();
+    LocationFrame();
+    ScreensFrame();
     static bool level = false;
     if (InLevel() != level) LOGI("pc: %s", (level = InLevel()) ? "in a level" : "out of the level");
     if (int64_t due = g_display_due; due && Now() >= due) {
@@ -934,7 +986,7 @@ bool HasSave() {
     fs::path dir = (base.empty() ? app::ExeDir() / "hdd" : base / "hdd") / "E" / "UDATA" / "4b4e0034";
     std::error_code ec;
     for (const auto& e : fs::directory_iterator(dir, ec))
-        if (e.is_directory() && fs::exists(e.path() / "GAME.SAV", ec)) return true;
+        if (e.is_directory(ec) && fs::exists(e.path() / "GAME.SAV", ec)) return true;
     return false;
 }
 
@@ -952,13 +1004,14 @@ std::filesystem::path Hdd() {
     if (base.empty()) return app::ExeDir() / "hdd";
     fs::path hdd = base / "hdd", old = app::ExeDir() / "hdd";
     std::error_code ec;
-    if (app::ArgPath("--data-dir").empty() && !fs::exists(hdd) && fs::exists(old / "E")) {
+    // error codes throughout: a folder that can't be read (permissions, a drive gone) must not end the game here
+    if (app::ArgPath("--data-dir").empty() && !fs::exists(hdd, ec) && fs::exists(old / "E", ec)) {
         fs::create_directories(hdd, ec);
         fs::copy(old, hdd, fs::copy_options::recursive, ec);
         LOGR("saves: copied %s to %s%s", old.string().c_str(), hdd.string().c_str(), ec ? " (failed)" : "");
     }
     fs::create_directories(hdd, ec);
-    if (fs::exists(hdd / "E" / "UDATA") && !fs::is_empty(hdd / "E" / "UDATA", ec)) {
+    if (fs::exists(hdd / "E" / "UDATA", ec) && !fs::is_empty(hdd / "E" / "UDATA", ec)) {
 #ifdef _WIN32
         SYSTEMTIME t;
         GetLocalTime(&t);
@@ -976,7 +1029,7 @@ std::filesystem::path Hdd() {
         fs::copy(hdd / "E", dir / "E", fs::copy_options::recursive, ec);
         std::vector<fs::path> all;
         for (const auto& e : fs::directory_iterator(base / "backups", ec))
-            if (e.is_directory()) all.push_back(e.path());
+            if (e.is_directory(ec)) all.push_back(e.path());
         std::sort(all.begin(), all.end());
         for (size_t i = 0; i + 10 < all.size(); i++) fs::remove_all(all[i], ec);
     }

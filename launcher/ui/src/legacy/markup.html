@@ -415,9 +415,7 @@
         <div class="card">
           <div class="card-head"><div><h2>Update tester</h2><p class="muted" style="margin-top:4px">Rehearse an update: download, signature check and restart, without waiting for a real release.</p></div></div>
           <div class="setlist">
-            <div class="set"><div class="lab"><b>Source</b></div><div class="ctl"><select id="utSrc"><option value="stable">GitHub, stable releases</option><option value="unstable">GitHub, unstable releases</option><option value="file">A local file</option></select></div></div>
             <div class="set"><div class="lab"><b>Pretend this version is installed</b><span>An older number makes the newest release show as an update</span></div><div class="ctl"><input type="text" id="utVer" value="v1.1" maxlength="16"></div></div>
-            <div class="set"><div class="lab"><b>Signature</b><span>Test that a bad signature is refused</span></div><div class="ctl"><select id="utSig"><option value="good">Valid</option><option value="bad">Tampered</option></select></div></div>
           </div>
           <div class="row" style="margin-top:12px"><button class="btn cheese" id="utRun">Run update test</button></div>
         </div>

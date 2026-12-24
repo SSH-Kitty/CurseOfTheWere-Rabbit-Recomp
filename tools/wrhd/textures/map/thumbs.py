@@ -1,7 +1,7 @@
 # Precomputes map/thumbs.npz: every original texture upright, colour, longest side 40 px (find.py searches these).
 import glob, os, numpy as np
 from PIL import Image
-import os; ROOT=os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../..'))  # repo root
+ROOT=os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../..'))  # repo root
 O=ROOT+'/hd-backup/originals/src2'
 names=[]; arrs=[]
 for f in sorted(glob.glob(O+'/*.png')):

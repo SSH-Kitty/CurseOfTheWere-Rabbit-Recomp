@@ -4,7 +4,7 @@ proper ribbed pumpkins, daisies/lavender/hollyhocks from the cottage garden, a d
 import math, random, subprocess, pathlib, json, base64, sys
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import garden as G
-from garden import W, H, sway, hills, cloud, lantern, fireflies, blowing, blend, grass, daisies, lavender, hollyhock, tree, water_butt, can_
+from garden import W, H, sway, hills, lantern, fireflies, blowing, grass, daisies, lavender, hollyhock, can_
 
 OUT = pathlib.Path(__file__).parent
 PID = "al"
@@ -146,7 +146,7 @@ def birds():
     out = []
     for i, (x, y) in enumerate([(300, 260), (340, 240), (372, 270), (1100, 180)]):
         out.append(f'<g transform="translate({x} {y})"><g class="bird" style="--dl:-{i * 7}s"><path d="M-12 0 Q-6 -8 0 0 Q6 -8 12 0" stroke="{{felt}}" stroke-width="2.6" fill="none" class="wing" style="--dl:-{i * .3:.1f}s"/></g></g>')
-    return f'<g opacity="{{dayA}}">' + "".join(out) + "</g>"
+    return '<g opacity="{dayA}">' + "".join(out) + "</g>"
 
 # ---------------------------------------------------------------- landscape
 def patchwork():
@@ -164,22 +164,22 @@ def patchwork():
     return "".join(out) + hedge + trees
 
 def apple_tree_small(x, y, s):
-    can = (f'<circle cx="0" cy="-120" r="62" fill="{{lf3}}"/><circle cx="-48" cy="-96" r="44" fill="{{lf4}}"/><circle cx="50" cy="-98" r="46" fill="{{lf4}}"/>'
-           f'<circle cx="-22" cy="-146" r="44" fill="{{lf2}}"/><circle cx="28" cy="-150" r="40" fill="{{lf2}}"/><circle cx="4" cy="-168" r="30" fill="{{lf1}}"/>')
+    can = ('<circle cx="0" cy="-120" r="62" fill="{lf3}"/><circle cx="-48" cy="-96" r="44" fill="{lf4}"/><circle cx="50" cy="-98" r="46" fill="{lf4}"/>'
+           '<circle cx="-22" cy="-146" r="44" fill="{lf2}"/><circle cx="28" cy="-150" r="40" fill="{lf2}"/><circle cx="4" cy="-168" r="30" fill="{lf1}"/>')
     r = random.Random(x)
     can += "".join(f'<circle cx="{r.uniform(-70, 70):.0f}" cy="{r.uniform(-175, -80):.0f}" r="6" fill="{{apple}}"/>' for _ in range(12))
     can += '<g opacity="{springA}">' + "".join(f'<circle cx="{r.uniform(-80, 80):.0f}" cy="{r.uniform(-190, -70):.0f}" r="{r.uniform(3.5, 6.5):.1f}" fill="{{{r.choice(["blos1", "blos2", "blos3"])}}}"/>' for _ in range(46)) + '</g>'
-    can += (f'<g opacity="{{snowA}}"><path d="M-26 -186 Q4 -206 30 -186 Q14 -180 4 -184 Q-10 -178 -26 -186 Z" fill="{{snow}}"/><path d="M-64 -150 Q-24 -196 14 -162 Q-10 -158 -26 -164 Q-44 -150 -64 -150 Z" fill="{{snow}}"/>'
-            f'<path d="M-8 -166 Q 30 -198 66 -150 Q 44 -156 30 -152 Q 14 -162 -8 -166 Z" fill="{{snow}}"/><path d="M-96 -100 Q-70 -130 -40 -112 Q-60 -108 -96 -100 Z M40 -110 Q74 -134 98 -100 Q70 -106 40 -110 Z" fill="{{snow}}"/></g>')
+    can += ('<g opacity="{snowA}"><path d="M-26 -186 Q4 -206 30 -186 Q14 -180 4 -184 Q-10 -178 -26 -186 Z" fill="{snow}"/><path d="M-64 -150 Q-24 -196 14 -162 Q-10 -158 -26 -164 Q-44 -150 -64 -150 Z" fill="{snow}"/>'
+            '<path d="M-8 -166 Q 30 -198 66 -150 Q 44 -156 30 -152 Q 14 -162 -8 -166 Z" fill="{snow}"/><path d="M-96 -100 Q-70 -130 -40 -112 Q-60 -108 -96 -100 Z M40 -110 Q74 -134 98 -100 Q70 -106 40 -110 Z" fill="{snow}"/></g>')
     trunk = '<path d="M-10 0 C -8 -40 -14 -70 -4 -96 L 6 -96 C 14 -70 8 -40 12 0 Z" fill="{bark}"/>'
     return f'<g transform="translate({x} {y}) scale({s})"><ellipse cx="0" cy="2" rx="60" ry="9" fill="{{shadow}}" opacity=".22"/>{trunk}{sway(can, 0, 0, 1.4, 6.2, "sws")}</g>'
 
 def shed2(x, y):
     planks = "".join(f'<path d="M{px} -160 V0" stroke="{{woodD}}" stroke-width="2.2" opacity=".45"/>' for px in range(12, 250, 17))
     knots = "".join(f'<ellipse cx="{kx}" cy="{ky}" rx="3" ry="2" fill="{{woodD}}" opacity=".5"/>' for kx, ky in [(40, -40), (90, -130), (205, -30), (230, -110)])
-    tools = (f'<g transform="translate(262 0) rotate(8)"><rect x="-3" y="-150" width="6" height="150" fill="{{wood2}}"/><path d="M-14 0 V-34 H14 V0 M-4 0 V-34 M4 0 V-34" stroke="{{metal}}" stroke-width="4" fill="none"/></g>'
-             f'<g transform="translate(286 0) rotate(5)"><rect x="-3" y="-140" width="6" height="140" fill="{{wood2}}"/><path d="M-14 -4 Q0 14 14 -4 V-36 H-14 Z" fill="{{metal}}"/></g>')
-    bench = (f'<rect x="-120" y="-48" width="96" height="10" fill="{{wood2}}"/><rect x="-116" y="-38" width="8" height="38" fill="{{woodD}}"/><rect x="-36" y="-38" width="8" height="38" fill="{{woodD}}"/>'
+    tools = ('<g transform="translate(262 0) rotate(8)"><rect x="-3" y="-150" width="6" height="150" fill="{wood2}"/><path d="M-14 0 V-34 H14 V0 M-4 0 V-34 M4 0 V-34" stroke="{metal}" stroke-width="4" fill="none"/></g>'
+             '<g transform="translate(286 0) rotate(5)"><rect x="-3" y="-140" width="6" height="140" fill="{wood2}"/><path d="M-14 -4 Q0 14 14 -4 V-36 H-14 Z" fill="{metal}"/></g>')
+    bench = ('<rect x="-120" y="-48" width="96" height="10" fill="{wood2}"/><rect x="-116" y="-38" width="8" height="38" fill="{woodD}"/><rect x="-36" y="-38" width="8" height="38" fill="{woodD}"/>'
              + "".join(f'<g transform="translate({px} -48)"><path d="M-12 0 L-9 -22 H9 L12 0 Z" fill="{{potT}}"/><rect x="-11" y="-26" width="22" height="6" fill="{{potT2}}"/>{sway(f"<circle cy=\"-10\" r=\"11\" fill=\"{{{c}}}\"/><circle cx=\"-7\" cy=\"-4\" r=\"7\" fill=\"{{lf2}}\"/>", 0, -26, 3, 3.4)}</g>' for px, c in [(-100, "rose"), (-72, "lav"), (-44, "pfl")]))
     box = "".join(sway(f'<circle r="11" fill="{{{c}}}"/><circle cx="-6" cy="6" r="6" fill="{{lf2}}"/>', 34 + i * 18, -72, 2.5, 3.5) for i, c in enumerate(["rose", "holly", "pfl", "lav", "rose"]))
     return (f'<g transform="translate({x} {y})"><ellipse cx="120" cy="4" rx="190" ry="16" fill="{{shadow}}" opacity=".25"/>{bench}'
@@ -222,9 +222,9 @@ def farmhouse(x, y):
             f'<path d="M292 -146 L300 -196 L470 -196 L480 -146 Z" fill="{{felt}}"/><path d="M292 -146 H480" stroke="{{roof}}" stroke-width="5"/>'
             f'<rect x="336" y="-118" width="100" height="118" fill="{{barnD}}"/><path d="M336 -118 L386 -59 L336 0 M436 -118 L386 -59 L436 0 M386 -118 V0" stroke="{{wood}}" stroke-width="6" fill="none"/><rect x="336" y="-118" width="100" height="118" fill="none" stroke="{{wood}}" stroke-width="6"/>'
             f'<g transform="translate(420 -196)"><path d="M0 0 V-34" stroke="{{felt}}" stroke-width="3"/><g class="sws" style="--a:6;--d:5s"><path d="M-14 -34 H14 M0 -34 l-8 -10 h10 l6 -6 l4 8 Z" stroke="{{felt}}" stroke-width="3" fill="{{felt}}"/></g></g>')
-    porch = (f'<path d="M118 -112 H182 L192 -96 H108 Z" fill="{{slate}}"/><path d="M114 -96 V-90 M186 -96 V-90" stroke="{{woodD}}" stroke-width="4"/>'
-             f'<rect x="128" y="-90" width="44" height="90" fill="{{door}}"/><path d="M128 -90 a22 22 0 0 1 44 0 Z" fill="{{win}}"/><rect x="134" y="-60" width="32" height="20" fill="{{door}}" stroke="{{woodD}}" stroke-width="2" opacity=".6"/>'
-             f'<circle cx="164" cy="-44" r="3.5" fill="{{ribbon2}}"/><rect x="122" y="-4" width="56" height="6" fill="{{stone2}}"/>')
+    porch = ('<path d="M118 -112 H182 L192 -96 H108 Z" fill="{slate}"/><path d="M114 -96 V-90 M186 -96 V-90" stroke="{woodD}" stroke-width="4"/>'
+             '<rect x="128" y="-90" width="44" height="90" fill="{door}"/><path d="M128 -90 a22 22 0 0 1 44 0 Z" fill="{win}"/><rect x="134" y="-60" width="32" height="20" fill="{door}" stroke="{woodD}" stroke-width="2" opacity=".6"/>'
+             '<circle cx="164" cy="-44" r="3.5" fill="{ribbon2}"/><rect x="122" y="-4" width="56" height="6" fill="{stone2}"/>')
     def bez(a, b, c, d, t):
         u = 1 - t
         return (u**3 * a[0] + 3 * u * u * t * b[0] + 3 * u * t * t * c[0] + t**3 * d[0], u**3 * a[1] + 3 * u * u * t * b[1] + 3 * u * t * t * c[1] + t**3 * d[1])
@@ -262,8 +262,8 @@ def farmhouse(x, y):
              + vine([((116, -2), (104, -40), (122, -70), (110, -104))], 4, .9, "rose", 5)
              + wisteria(40, 170, -214, 6))
     churns = "".join(f'<g transform="translate({cx} 0)"><path d="M-12 0 V-32 Q-12 -40 -6 -42 V-50 H6 V-42 Q12 -40 12 -32 V0 Z" fill="{{metal}}"/><rect x="-8" y="-54" width="16" height="5" fill="{{felt}}"/></g>' for cx in (486, 512))
-    bales = (f'<g transform="translate(560 0)"><rect x="-40" y="-36" width="80" height="36" rx="8" fill="{{straw}}"/><path d="M-26 -36 V0 M26 -36 V0" stroke="{{tassel}}" stroke-width="3"/></g>'
-             f'<g transform="translate(540 -34)"><rect x="-36" y="-30" width="72" height="30" rx="7" fill="{{straw}}"/><path d="M-22 -30 V0 M22 -30 V0" stroke="{{tassel}}" stroke-width="3"/></g>')
+    bales = ('<g transform="translate(560 0)"><rect x="-40" y="-36" width="80" height="36" rx="8" fill="{straw}"/><path d="M-26 -36 V0 M26 -36 V0" stroke="{tassel}" stroke-width="3"/></g>'
+             '<g transform="translate(540 -34)"><rect x="-36" y="-30" width="72" height="30" rx="7" fill="{straw}"/><path d="M-22 -30 V0 M22 -30 V0" stroke="{tassel}" stroke-width="3"/></g>')
     return (f'<g transform="translate({x} {y})"><ellipse cx="260" cy="6" rx="320" ry="20" fill="{{shadow}}" opacity=".25"/>'
             f'<defs><radialGradient id="{PID}smk"><stop offset="0" stop-color="{{smoke}}" stop-opacity=".85"/><stop offset=".6" stop-color="{{smoke}}" stop-opacity=".45"/><stop offset="1" stop-color="{{smoke}}" stop-opacity="0"/></radialGradient></defs>{chim(46)}{chim(254, True)}{barn}'
             f'<rect x="0" y="-222" width="300" height="222" fill="{{render}}"/>{stones}{quoins}'
@@ -330,7 +330,7 @@ def pumpkin_patch(x, y, big=1.0, small=None):
     vines = (f'<path d="M{x - 260} {y - 10} C {x - 180} {y - 60}, {x - 90} {y + 10}, {x} {y - 20} S {x + 180} {y - 50}, {x + 280} {y - 6}" stroke="{{lf3}}" stroke-width="6" fill="none"/>'
              f'<path d="M{x - 120} {y - 30} c -20 -30 10 -50 20 -30 c 6 14 -14 16 -10 4" stroke="{{lf2}}" stroke-width="3" fill="none"/>')
     back = "".join(sway(pleaf(r.uniform(.7, 1.05), r.choice(["lf3", "lf2", "lf4"])), x + dx, y + dy, 3, 3.9) for dx, dy in [(-250, -40), (-170, -70), (190, -70), (260, -36), (-60, -110), (90, -112)])
-    flowers = "".join(sway(f'<path d="M0 0 V-16" stroke="{{lf3}}" stroke-width="3"/><path d="M0 -16 l-10 -14 l6 2 l4 -8 l4 8 l6 -2 Z" fill="{{pfl}}"/>', x + dx, y + dy, 4, 3) for dx, dy in [(-210, -26), (230, -20), (-40, -90)])
+    flowers = "".join(sway('<path d="M0 0 V-16" stroke="{lf3}" stroke-width="3"/><path d="M0 -16 l-10 -14 l6 2 l4 -8 l4 8 l6 -2 Z" fill="{pfl}"/>', x + dx, y + dy, 4, 3) for dx, dy in [(-210, -26), (230, -20), (-40, -90)])
     front = "".join(sway(pleaf(r.uniform(.8, 1.1), r.choice(["lf2", "lf3"])), x + dx, y + dy, 3, 4.2) for dx, dy in [(-200, 18), (180, 22), (40, 34)])
     smalls = pumpkin2(x + small[0], y + small[1], small[2], 7, True) if small else ""
     return vines + back + flowers + '<g opacity="{pumpA}">' + smalls + pumpkin2(x, y, big) + '</g>' + front
@@ -380,7 +380,7 @@ def butterflies():
     out = []
     for i, (x, y) in enumerate([(380, 900), (1500, 820), (760, 760)]):
         out.append(f'<g transform="translate({x} {y})"><g class="bfly" style="--dl:-{i * 4}s"><g class="flap" style="--dl:-{i * .2:.1f}s"><path d="M0 0 q-14 -16 -18 -4 q 2 10 18 4 Z M0 0 q14 -16 18 -4 q -2 10 -18 4 Z" fill="{{bfly{1 + i % 2}}}"/><path d="M0 0 q-10 10 -12 2 Z M0 0 q10 10 12 2 Z" fill="{{bfly{1 + i % 2}}}" opacity=".8"/></g></g></g>')
-    return f'<g opacity="{{bflyA}}">' + "".join(out) + "</g>"
+    return '<g opacity="{bflyA}">' + "".join(out) + "</g>"
 
 def wire_fence(y, x0, x1):
     posts = "".join(f'<rect x="{x}" y="{G.hill_y(y, [6, 3], 70, x) - 46:.0f}" width="8" height="48" fill="{{post}}"/>' for x in range(x0, x1, 120))
@@ -521,7 +521,9 @@ def weather_layers():
         leaf = rg.choice(["lf1", "lf2", "lf3"])
         out.append(f'<path d="M150 4 q8 -9 17 0 q-8 9 -17 0 Z" fill="{{{leaf}}}" opacity="{{leafA}}"/><circle cx="96" cy="22" r="3" fill="#ffffff" opacity="{{snowA}}"/>')
         return "".join(out)
-    gusts = (f'<defs><linearGradient id="{PID}gustg" x1="0" x2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/><stop offset=".45" stop-color="#ffffff" stop-opacity=".9"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>'
+    # not drawn any more (gusts were removed), but still made: it draws from the random stream, so the rest of the
+    # garden stays exactly as approved
+    _gusts = (f'<defs><linearGradient id="{PID}gustg" x1="0" x2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/><stop offset=".45" stop-color="#ffffff" stop-opacity=".9"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>'
              + "".join(f'<g transform="translate(0 {r.uniform(300, 960):.0f})"><g class="gustline" style="--d:{r.uniform(2.6, 4.4):.1f}s;--dl:-{r.uniform(0, 5):.1f}s">{gust(k)}</g></g>' for k in range(9)))
     ground = (f'<rect x="-400" y="-1600" width="{W + 800}" height="{H + 1600}" fill="{{wxDim}}" opacity="{{wxDimA}}"/>'
               f'<g class="rainfall" opacity="{{rainA}}">{drops}</g><g class="rainfall" opacity="{{stormA}}">{heavy}</g>'
@@ -558,14 +560,14 @@ def scene(milky):
     b += [hills(590, [26, 12], 62, "h2")]
     b += [apple_tree_small(x, G.hill_y(590, [26, 12], 62, x) + 26, s) for x, s in [(720, .62), (840, .72), (1010, .66), (1150, .78), (1260, .6)]]
     b += [hills(660, [16, 8], 63, "h3")]
-    b += [f'<path d="M0 700 Q 960 660 1920 706 V1080 H0 Z" fill="{{grass1}}"/>']
+    b += ['<path d="M0 700 Q 960 660 1920 706 V1080 H0 Z" fill="{grass1}"/>']
     b += ["".join(f'<path d="M{i * 260 - 320} {H} L{i * 260 - 40} 690 L{i * 260 + 80} 690 L{i * 260 - 100} {H} Z" fill="{{grass2}}" opacity=".35"/>' for i in range(10))]
     b += [wire_fence(712, 1180, 1920)]
     b += [f'<g class="house-farm">{farmhouse(40, 714)}</g>', f'<g class="house-shed">{shed2(150, 712)}</g>', greenhouse2(830, 708)]
     b += ['<g class="house-shed">' + "".join(hollyhock(x, 716, 200 + (x * 7) % 60) for x in (60, 96, 132)) + '</g>']
     b += [sweetcorn(x, 760, 210 + (x * 13) % 40) for x in range(1210, 1900, 46)]
     # path from the greenhouse down
-    b += [f'<path d="M905 1080 C 940 900 960 800 968 712 L1012 712 C 1020 800 1050 900 1105 1080 Z" fill="{{gravel}}"/>',
+    b += ['<path d="M905 1080 C 940 900 960 800 968 712 L1012 712 C 1020 800 1050 900 1105 1080 Z" fill="{gravel}"/>',
           "".join(f'<circle cx="{960 + (y - 712) * .18 * ((i % 5) - 2) / 2:.0f}" cy="{y}" r="{2 + (y - 700) / 160:.1f}" fill="{{gravel2}}"/>' for i, y in enumerate(range(720, 1080, 9)))]
     b += [beans2(560, 760, 240), beans2(690, 764, 250)]
     b += [plot(1200, 1880, 850, 46, potato, 64, .85, 1), plot(90, 820, 860, 50, onion, 34, .9, 2), plot(1230, 1900, 930, 50, beetroot, 40, .9, 3)]

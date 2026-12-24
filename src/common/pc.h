@@ -70,5 +70,13 @@ float GameSpeed();  // the game's time step scale now: Game Speed, 1 while a men
 bool FreeCamView(const float* game_view, float* view);
 
 void StartDiscord(const std::string& client_id);  // discord.cpp
+void StartLocation();  // location.cpp: follows which district, arena or area the game loads
+void LocationFrame();  // game thread, each frame
+void NoteScreen(uint32_t screen);  // an overlay screen is drawing (devtools.cpp hook)
+void ScreensFrame();  // game thread, each frame
+// any thread: false while no level is loaded (title, main menu); else the place the last level load was ("Town
+// Center", the game's map names; empty if not known) and "Day" / "Night"
+bool Location(std::string& place, std::string& time);
+bool InLevel();  // game thread: a level is loaded (not the title or main menu)
 
 }  // namespace pc
